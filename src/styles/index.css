@@ -1,0 +1,199 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+    --font-heading: var(--font-sans);
+    --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    --color-bull: var(--bull);
+    --color-bear: var(--bear);
+    --color-neutral: var(--neutral);
+    --color-surface: var(--surface);
+    --color-info: var(--info);
+    --color-sidebar-ring: var(--sidebar-ring);
+    --color-sidebar-border: var(--sidebar-border);
+    --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+    --color-sidebar-accent: var(--sidebar-accent);
+    --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+    --color-sidebar-primary: var(--sidebar-primary);
+    --color-sidebar-foreground: var(--sidebar-foreground);
+    --color-sidebar: var(--sidebar);
+    --color-chart-5: var(--chart-5);
+    --color-chart-4: var(--chart-4);
+    --color-chart-3: var(--chart-3);
+    --color-chart-2: var(--chart-2);
+    --color-chart-1: var(--chart-1);
+    --color-ring: var(--ring);
+    --color-input: var(--input);
+    --color-border: var(--border);
+    --color-destructive: var(--destructive);
+    --color-accent-foreground: var(--accent-foreground);
+    --color-accent: var(--accent);
+    --color-muted-foreground: var(--muted-foreground);
+    --color-muted: var(--muted);
+    --color-secondary-foreground: var(--secondary-foreground);
+    --color-secondary: var(--secondary);
+    --color-primary-foreground: var(--primary-foreground);
+    --color-primary: var(--primary);
+    --color-popover-foreground: var(--popover-foreground);
+    --color-popover: var(--popover);
+    --color-card-foreground: var(--card-foreground);
+    --color-card: var(--card);
+    --color-foreground: var(--foreground);
+    --color-background: var(--background);
+    --radius-sm: calc(var(--radius) * 0.6);
+    --radius-md: calc(var(--radius) * 0.8);
+    --radius-lg: var(--radius);
+    --radius-xl: calc(var(--radius) * 1.4);
+    --radius-2xl: calc(var(--radius) * 1.8);
+    --radius-3xl: calc(var(--radius) * 2.2);
+    --radius-4xl: calc(var(--radius) * 2.6);
+}
+
+/* Light theme (optional — the product is dark-first). */
+:root {
+    --background: #F3F4F6;
+    --surface: #EAECEF;
+    --foreground: #14181D;
+    --card: #FFFFFF;
+    --card-foreground: #14181D;
+    --popover: #FFFFFF;
+    --popover-foreground: #14181D;
+    --primary: #8F6212;
+    --primary-foreground: #FFFFFF;
+    --secondary: #E6E9ED;
+    --secondary-foreground: #14181D;
+    --muted: #ECEEF1;
+    --muted-foreground: #586273;
+    --accent: #E6E9ED;
+    --accent-foreground: #14181D;
+    --destructive: #DC2626;
+    --border: #D5DAE1;
+    --input: #C6CCD5;
+    --ring: #8F6212;
+    --bull: #15803D;
+    --bear: #DC2626;
+    --neutral: #6B7280;
+    --info: #2563EB;
+    --chart-1: #8F6212;
+    --chart-2: #15803D;
+    --chart-3: #DC2626;
+    --chart-4: #2563EB;
+    --chart-5: #6B7280;
+    --radius: 0.375rem;
+    --sidebar: #EAECEF;
+    --sidebar-foreground: #14181D;
+    --sidebar-primary: #8F6212;
+    --sidebar-primary-foreground: #FFFFFF;
+    --sidebar-accent: #DFE3E8;
+    --sidebar-accent-foreground: #14181D;
+    --sidebar-border: #D5DAE1;
+    --sidebar-ring: #8F6212;
+}
+
+/* Terminal dark — the default theme. */
+.dark {
+    --background: #0B0E11;
+    --surface: #11151A;
+    --foreground: #E6EAF0;
+    --card: #151A20;
+    --card-foreground: #E6EAF0;
+    --popover: #181D24;
+    --popover-foreground: #E6EAF0;
+    --primary: #D6A85C;
+    --primary-foreground: #15110A;
+    --secondary: #1C222A;
+    --secondary-foreground: #E6EAF0;
+    --muted: #1A2027;
+    --muted-foreground: #8B95A5;
+    --accent: #1F262F;
+    --accent-foreground: #E6EAF0;
+    --destructive: #EF4444;
+    --border: #252B33;
+    --input: #2E3640;
+    --ring: #D6A85C;
+    --bull: #22C55E;
+    --bear: #EF4444;
+    --neutral: #9CA3AF;
+    --info: #5B9CF5;
+    --chart-1: #D6A85C;
+    --chart-2: #22C55E;
+    --chart-3: #EF4444;
+    --chart-4: #5B9CF5;
+    --chart-5: #9CA3AF;
+    --sidebar: #11151A;
+    --sidebar-foreground: #E6EAF0;
+    --sidebar-primary: #D6A85C;
+    --sidebar-primary-foreground: #15110A;
+    --sidebar-accent: #1C222A;
+    --sidebar-accent-foreground: #E6EAF0;
+    --sidebar-border: #252B33;
+    --sidebar-ring: #D6A85C;
+}
+
+@layer base {
+    * {
+        @apply border-border outline-ring/50;
+    }
+    html {
+        @apply font-sans;
+        color-scheme: light;
+    }
+    html.dark {
+        color-scheme: dark;
+    }
+    body {
+        @apply bg-background text-foreground text-[13px] leading-5 antialiased;
+        font-feature-settings: 'tnum' 1;
+    }
+    ::selection {
+        background: color-mix(in oklab, var(--primary) 35%, transparent);
+    }
+    * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--input) transparent;
+    }
+}
+
+/* Numeric data: monospaced, tabular. */
+@utility num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+}
+
+/* Small uppercase field label used across panels. */
+@utility eyebrow {
+    font-size: 10.5px;
+    line-height: 1rem;
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted-foreground);
+}
+
+@layer components {
+    .data-table {
+        @apply w-full border-collapse text-left text-xs;
+    }
+    .data-table th {
+        @apply eyebrow whitespace-nowrap border-b border-border px-3 py-2;
+    }
+    .data-table td {
+        @apply whitespace-nowrap border-b border-border/60 px-3 py-2;
+    }
+    .data-table tbody tr:last-child td {
+        @apply border-b-0;
+    }
+    .data-table tbody tr {
+        @apply transition-colors hover:bg-muted/50;
+    }
+    /* Row actions stay visible while the table scrolls horizontally. */
+    .data-table .col-actions {
+        @apply sticky right-0 bg-card text-right;
+        box-shadow: -8px 0 8px -8px rgb(0 0 0 / 0.3);
+    }
+}
