@@ -159,8 +159,11 @@ public class MarketDataCollectionService {
     private TimeframeOutcome collect(Timeframe timeframe, DataSource source, long stored) {
         Instant reference = provider.referenceTime(clock.instant());
         int count = requestSize(timeframe, source, stored, reference);
-        List<RawCandle> raw = provider.fetchLatest(timeframe, count);
+        return ingest(timeframe, source, provider.fetchLatest(timeframe, count), reference);
+    }
 
+    /** Validates a provider batch, records rejections and stores the accepted candles. */
+    private TimeframeOutcome ingest(Timeframe timeframe, DataSource source, List<RawCandle> raw, Instant reference) {
         CandleValidator.Report report = validator.validate(timeframe, raw, reference);
         if (report.inputWasUnsorted()) {
             log.warn("{} candles for {} arrived out of order and were sorted", source, timeframe.id());
@@ -175,6 +178,93 @@ public class MarketDataCollectionService {
         return new TimeframeOutcome(timeframe, Result.UPDATED, raw.size(), result.inserted(), result.updated(),
                 report.rejected().size(),
                 raw.isEmpty() ? "Provider returned no candles" : null);
+    }
+
+    /** Outcome of a historical backfill. {@code completed} is false when it stopped early. */
+    public record BackfillReport(String timeframe, Instant from, Instant to, int requests, int received,
+            int inserted, int updated, int rejected, boolean completed, String message) {
+    }
+
+    /** Candles requested per provider call during a historical backfill (provider maximum is 5000). */
+    private static final int BACKFILL_CHUNK_CANDLES = 4000;
+    private static final int BACKFILL_MAX_REQUESTS = 80;
+    private static final Duration BACKFILL_MAX_RATE_LIMIT_WAIT = Duration.ofSeconds(75);
+
+    /**
+     * Collects history for one timeframe over [from, to] in chunks, oldest first. Each chunk costs
+     * one provider request; when the provider's per-minute budget is exhausted the backfill waits
+     * for it to recover rather than failing. It stops early (and says so) on any other error, so a
+     * partial result is never mistaken for a complete one. Gaps the provider has no data for stay
+     * gaps.
+     */
+    public BackfillReport backfill(Timeframe timeframe, Instant from, Instant to) {
+        if (!runLock.tryLock()) {
+            throw new RefreshRejectedException(Reason.IN_PROGRESS, "A market data refresh is already in progress.",
+                    Duration.ofSeconds(5));
+        }
+        DataSource source = provider.source();
+        Duration chunk = timeframe.duration().multipliedBy(BACKFILL_CHUNK_CANDLES);
+        int requests = 0, received = 0, inserted = 0, updated = 0, rejected = 0;
+        String message = null;
+        boolean completed = true;
+        try {
+            Instant reference = provider.referenceTime(clock.instant());
+            Instant end = to.isAfter(reference) ? reference : to;
+            Instant cursor = from;
+            while (cursor.isBefore(end)) {
+                if (requests >= BACKFILL_MAX_REQUESTS) {
+                    completed = false;
+                    message = "Stopped after " + requests + " requests; run again from " + cursor + " to continue.";
+                    break;
+                }
+                Instant chunkEnd = cursor.plus(chunk).isAfter(end) ? end : cursor.plus(chunk);
+                List<RawCandle> raw;
+                try {
+                    raw = fetchRangeWaitingForBudget(timeframe, cursor, chunkEnd);
+                } catch (ProviderException e) {
+                    log.warn("Backfill of {} stopped at {} [{}]: {}", timeframe.id(), cursor, e.kind(), e.getMessage());
+                    completed = false;
+                    message = "Stopped at " + cursor + ": " + e.getMessage();
+                    break;
+                }
+                requests++;
+                TimeframeOutcome outcome = ingest(timeframe, source, raw, reference);
+                received += outcome.received();
+                inserted += outcome.inserted();
+                updated += outcome.updated();
+                rejected += outcome.rejected();
+                cursor = chunkEnd.plusSeconds(1);
+            }
+            log.info("Backfill {} [{} .. {}] source {}: {} requests, {} received, {} new, {} updated, {} rejected{}",
+                    timeframe.id(), from, end, source, requests, received, inserted, updated, rejected,
+                    completed ? "" : " (INCOMPLETE)");
+            return new BackfillReport(timeframe.id(), from, end, requests, received, inserted, updated, rejected,
+                    completed, message);
+        } finally {
+            runLock.unlock();
+        }
+    }
+
+    private List<RawCandle> fetchRangeWaitingForBudget(Timeframe timeframe, Instant from, Instant to) {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return provider.fetchRange(timeframe, from, to);
+            } catch (ProviderException e) {
+                Duration wait = e.retryAfter();
+                boolean canWait = e.kind() == ProviderException.Kind.RATE_LIMITED && attempt < 3 && wait != null
+                        && wait.compareTo(BACKFILL_MAX_RATE_LIMIT_WAIT) <= 0;
+                if (!canWait) {
+                    throw e;
+                }
+                log.info("Provider budget reached during backfill; waiting {} s", wait.toSeconds() + 1);
+                try {
+                    Thread.sleep(wait.toMillis() + 1000);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw e;
+                }
+            }
+        }
     }
 
     /** Full backfill until enough history exists; afterwards only the candles since the newest stored one. */

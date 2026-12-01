@@ -27,7 +27,7 @@ function MarketAnalysisContent() {
       <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 xl:gap-4">
         <MultiTimeframePanel />
         <MarketStructurePanel />
-        <PredictionPanel timeframe={timeframe} className="md:col-span-2 lg:col-span-1" />
+        <PredictionPanel className="md:col-span-2 lg:col-span-1" />
       </div>
 
       <AiAnalysisCard timeframe={timeframe} showHistory />

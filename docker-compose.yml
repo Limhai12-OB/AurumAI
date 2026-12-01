@@ -1,7 +1,8 @@
 # Local development stack for AurumAI.
 #
 #   docker compose up -d postgres            # database only (run backend + frontend on the host)
-#   docker compose up -d --build             # database + backend in containers
+#   docker compose up -d --build             # database + backend + ML service in containers
+#   docker compose run --rm ml-service python -m app.cli train     # explicit training run
 #
 # The frontend runs on the host with `npm run dev` and proxies /api to the backend.
 services:
@@ -35,8 +36,37 @@ services:
       MARKET_DATA_BASE_URL: ${MARKET_DATA_BASE_URL:-https://api.twelvedata.com}
       MARKET_DATA_REFRESH_INTERVAL: ${MARKET_DATA_REFRESH_INTERVAL:-5m}
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      ML_SERVICE_URL: http://ml-service:8000
+      ML_SERVICE_TIMEOUT: ${ML_SERVICE_TIMEOUT:-5s}
+      ML_AUTO_GENERATE: ${ML_AUTO_GENERATE:-true}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
     ports:
       - "${SERVER_PORT:-8080}:8080"
+
+  # Serves predictions from the promoted model. It never trains on startup, and it runs fine
+  # with no model at all (predictions are then reported as "model unavailable").
+  ml-service:
+    build: ./ml-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ML_DATABASE_URL: postgresql://${DATABASE_USERNAME:-aurumai}:${DATABASE_PASSWORD:-aurumai}@postgres:5432/${DATABASE_NAME:-aurumai}
+      ML_DATA_SOURCE: ${ML_DATA_SOURCE:-auto}
+      ML_MAX_DATA_AGE_MINUTES: ${ML_MAX_DATA_AGE_MINUTES:-45}
+      ML_HORIZON_CANDLES: ${ML_HORIZON_CANDLES:-}
+      ML_TARGET_ATR_MULTIPLE: ${ML_TARGET_ATR_MULTIPLE:-}
+      ML_DECISION_THRESHOLD: ${ML_DECISION_THRESHOLD:-}
+    volumes:
+      # Model artifacts, dataset snapshots and evaluation reports (git-ignored).
+      - ./ml-service/artifacts:/artifacts
+    ports:
+      - "${ML_SERVICE_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/v1/ml/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
 
 volumes:
   aurumai-postgres:

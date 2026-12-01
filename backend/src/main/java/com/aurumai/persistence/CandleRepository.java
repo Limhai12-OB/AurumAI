@@ -20,6 +20,15 @@ public interface CandleRepository extends JpaRepository<CandleEntity, Long> {
     List<CandleEntity> findNewest(@Param("symbol") String symbol, @Param("timeframe") String timeframe,
             @Param("source") String source, @Param("from") Instant from, @Param("to") Instant to, Pageable pageable);
 
+    @Query("""
+            select c from CandleEntity c
+            where c.symbol = :symbol and c.timeframe = :timeframe and c.dataSource = :source
+              and c.candleTimestamp >= :from
+            order by c.candleTimestamp asc
+            """)
+    List<CandleEntity> findOldest(@Param("symbol") String symbol, @Param("timeframe") String timeframe,
+            @Param("source") String source, @Param("from") Instant from, Pageable pageable);
+
     List<CandleEntity> findBySymbolAndTimeframeAndDataSourceAndCandleTimestampBetween(
             String symbol, String timeframe, String dataSource, Instant from, Instant to);
 

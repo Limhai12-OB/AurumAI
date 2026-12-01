@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { RouterProvider } from 'react-router'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { useMarketStore } from '@/store/market-store'
+import { usePredictionStore } from '@/store/prediction-store'
 import { useSettingsStore } from '@/store/settings-store'
 import { router } from './router'
 
@@ -28,6 +29,13 @@ export function App() {
     }, pollSeconds * 1000)
     return () => clearInterval(timer)
   }, [load, pollSeconds])
+
+  // Predictions are re-read whenever a new market dataset arrives (and once at start-up).
+  const marketVersion = useMarketStore((s) => s.version)
+  const loadPredictions = usePredictionStore((s) => s.load)
+  useEffect(() => {
+    void loadPredictions()
+  }, [loadPredictions, marketVersion])
 
   return (
     <TooltipProvider delayDuration={200}>

@@ -22,7 +22,7 @@ export function MainLayout() {
     ? 'Market data unavailable · analysis modules are unvalidated demos · not financial advice'
     : status.mode === 'DEMO'
       ? 'Demo mode · simulated dataset, not real XAUUSD prices · not financial advice'
-      : `Market data: ${status.provider} · polled, not streaming · predictions, scenarios and AI analysis are unvalidated demos · not financial advice`
+      : `Market data: ${status.provider} · polled, not streaming · scenarios and AI analysis are unvalidated demos · not financial advice`
 
   useEffect(() => {
     document.getElementById('main-scroll')?.scrollTo({ top: 0 })
@@ -51,7 +51,7 @@ export function MainLayout() {
         <footer className="flex h-7 shrink-0 items-center gap-2 border-t bg-surface px-3 text-[11px] text-muted-foreground sm:px-5">
           <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
           <span className="truncate">{footer}</span>
-          <span className="num ml-auto hidden shrink-0 sm:block">AurumAI v0.2 · Phase 2</span>
+          <span className="num ml-auto hidden shrink-0 sm:block">AurumAI v0.3 · Phase 3</span>
         </footer>
       </div>
     </div>

@@ -29,3 +29,9 @@ aurum:
     max-retries: 2
     manual-refresh-cooldown: 60s
     cors-allowed-origins: http://localhost:5173
+  ml:
+    base-url: http://ml.invalid
+    timeout: 1s
+    auto-generate: false
+  admin:
+    token: test-admin-token

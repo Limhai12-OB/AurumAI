@@ -59,12 +59,12 @@ export function SidebarContent({ collapsed = false, onNavigate }: SidebarContent
       </nav>
       {!collapsed && (
         <div className="mx-3 mb-3 rounded-md border border-dashed px-3 py-2.5">
-          <div className="eyebrow text-primary">{mode === 'LIVE' ? 'Phase 2 · Market data' : mode === 'DEMO' ? 'Phase 2 · Demo mode' : 'Phase 2 · No data'}</div>
+          <div className="eyebrow text-primary">{mode === 'LIVE' ? 'Phase 3 · Market data' : mode === 'DEMO' ? 'Phase 3 · Demo mode' : 'Phase 3 · No data'}</div>
           <p className="mt-1 text-[11px] leading-4 text-muted-foreground">
             {mode === 'LIVE'
-              ? 'Candles and indicators come from the market data provider. Predictions, scenarios and AI analysis are still unvalidated demos.'
+              ? 'Candles and indicators come from the market data provider. Model predictions carry their own status; scenarios and AI analysis are unvalidated demos.'
               : mode === 'DEMO'
-                ? 'No provider key is configured, so prices are simulated. Predictions and analysis are demos.'
+                ? 'No provider key is configured, so prices are simulated and any model output is a demo.'
                 : unreachable
                   ? 'The backend is not reachable, so no market data can be shown.'
                   : 'No market data is available yet. Open the status indicator in the header for details.'}

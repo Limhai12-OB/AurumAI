@@ -27,7 +27,7 @@ function DashboardContent() {
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 xl:gap-4">
-        <PredictionPanel timeframe={timeframe} />
+        <PredictionPanel />
         <MultiTimeframePanel />
         <TradeScenarioPanel className="md:col-span-2 lg:col-span-1" />
       </div>

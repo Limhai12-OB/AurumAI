@@ -105,6 +105,13 @@ public class CandleStore {
         return result;
     }
 
+    /** The first {@code limit} candles opening at or after {@code from}, in chronological order. */
+    @Transactional(readOnly = true)
+    public List<Candle> findOldest(Timeframe timeframe, DataSource source, int limit, Instant from) {
+        return candles.findOldest(Instrument.XAUUSD, timeframe.id(), source.name(), from, PageRequest.of(0, limit))
+                .stream().map(CandleStore::toDomain).toList();
+    }
+
     @Transactional(readOnly = true)
     public Optional<Candle> findNewest(Timeframe timeframe, DataSource source) {
         return candles.findFirstBySymbolAndTimeframeAndDataSourceOrderByCandleTimestampDesc(

@@ -4,6 +4,8 @@ import { toneDot } from '@/lib/tone'
 import { cn, formatUtcDateTime } from '@/lib/utils'
 import { getMarketAnalysis } from '@/services/mock-analysis'
 import { useMarketVersion } from '@/store/market-store'
+import { usePredictionStore } from '@/store/prediction-store'
+import { formatProbability, presentPredictionState } from '@/lib/prediction-status'
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -18,6 +20,12 @@ export function MarketAnalysisPanel({ className }: { className?: string }) {
   useMarketVersion()
   const analysis = getMarketAnalysis()
   const { aligned, total } = analysis.agreement
+  const latest = usePredictionStore((s) => s.latest)
+  const prediction = latest?.prediction ?? null
+  const predictionState = presentPredictionState(latest?.state ?? null)
+  const predictionSummary = prediction
+    ? `${predictionState.current ? predictionState.label : `${predictionState.label} — last stored prediction`}: ${prediction.predictionClass} at ${formatProbability(prediction.probabilities[prediction.predictionClass.toLowerCase() as 'up' | 'down' | 'sideways'])} over ${prediction.horizonMinutes / 60} h on 15m · decision ${prediction.decision}.`
+    : `${predictionState.label}. No model prediction is available.`
 
   return (
     <Panel title="Market Analysis" tag="Rule-based · unvalidated" className={className} bodyClassName="flex flex-col p-0">
@@ -59,7 +67,7 @@ export function MarketAnalysisPanel({ className }: { className?: string }) {
 
       <div className="border-t px-3.5 py-3">
         <div className="eyebrow mb-1.5">Prediction summary</div>
-        <p className="text-xs leading-5 text-foreground">{analysis.predictionSummary}</p>
+        <p className="text-xs leading-5 text-foreground">{predictionSummary}</p>
       </div>
 
       <div className="mt-auto border-t px-3.5 py-2 text-[11px] text-muted-foreground">

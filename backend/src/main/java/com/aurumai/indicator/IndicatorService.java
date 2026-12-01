@@ -23,8 +23,11 @@ import org.springframework.stereotype.Service;
 @Service
 public class IndicatorService {
 
-    /** Candles loaded ahead of the requested window to warm up EMA 200 and the MACD signal line. */
-    static final int WARM_UP = 300;
+    /**
+     * Candles loaded ahead of the requested window. An EMA forgets its seed at (1 − 2/(n+1)) per
+     * candle, so 1000 candles leave under 0.01% of the EMA 200 seed in the first returned value.
+     */
+    static final int WARM_UP = 1000;
 
     private final MarketDataService marketData;
     private final DataStatusService dataStatus;

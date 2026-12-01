@@ -11,3 +11,9 @@ dist
 # Backend build output
 backend/target
 backend/.mvn/wrapper/maven-wrapper.jar
+
+# ML service
+ml-service/.venv
+ml-service/artifacts
+__pycache__
+.pytest_cache

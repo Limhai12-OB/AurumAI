@@ -38,6 +38,15 @@ aurum:
     max-retries: ${MARKET_DATA_MAX_RETRIES:2}
     manual-refresh-cooldown: ${MARKET_DATA_MANUAL_REFRESH_COOLDOWN:60s}
     cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  ml:
+    # Python ML service. The frontend never calls it directly; the backend is the only client.
+    base-url: ${ML_SERVICE_URL:http://localhost:8000}
+    timeout: ${ML_SERVICE_TIMEOUT:5s}
+    # Generate a prediction automatically when a new 15m candle has completed.
+    auto-generate: ${ML_AUTO_GENERATE:true}
+  admin:
+    # Shared secret for administrative endpoints (historical backfill). Empty = endpoints disabled.
+    token: ${ADMIN_TOKEN:}
 
 logging:
   level:

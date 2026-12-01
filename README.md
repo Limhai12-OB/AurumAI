@@ -3,15 +3,20 @@
 Trading intelligence dashboard for **XAUUSD** (Gold / US Dollar).
 
 - **Phase 1** — React dashboard (chart, indicators, multi-timeframe view, journal, alerts, …).
-- **Phase 2 (this phase)** — market data infrastructure: a Spring Boot backend that collects
-  XAUUSD candles from a provider, validates them, stores them in PostgreSQL and serves them to
-  the dashboard, which no longer generates any prices itself.
+- **Phase 2** — market data infrastructure: a Spring Boot backend that collects XAUUSD candles
+  from a provider, validates them, stores them in PostgreSQL and serves them to the dashboard,
+  which no longer generates any prices itself.
+- **Phase 3 (this phase)** — a machine learning research pipeline: a Python service that builds
+  datasets from the stored candles, trains and evaluates models, and serves predictions through
+  the backend. Full documentation: **[docs/ML.md](docs/ML.md)**.
 
 > **Data honesty.** Without a provider API key the backend runs in **demo mode** and serves a
 > simulated dataset that is labelled as such everywhere. Real-provider access has been
 > implemented and tested against recorded responses, but **has not been verified with a real
-> API key** (none was available). Predictions, trade scenarios, AI analysis and backtests are
-> still unvalidated demos regardless of the data source. Nothing here is financial advice.
+> API key** (none was available). For the same reason **no model has been trained on real
+> XAUUSD data**: the ML pipeline has only been run on the demo dataset, and its output is
+> labelled *demo*. Trade scenarios, AI analysis and backtests are still unvalidated demos
+> regardless of the data source. Nothing here is financial advice.
 
 ## Quick start
 
@@ -19,12 +24,14 @@ Requirements: Docker, Node 20+. (Java 21 only if you run the backend outside Doc
 
 ```bash
 cp .env.example .env            # optional: add MARKET_DATA_API_KEY for real data
-docker compose up -d --build    # PostgreSQL + backend on http://localhost:8080
+docker compose up -d --build    # PostgreSQL + backend (:8080) + ML service (:8000)
 npm install
 npm run dev                     # dashboard on http://localhost:5173
 ```
 
-The header shows the data status. With no key it reads **Demo mode**.
+The header shows the data status. With no key it reads **Demo mode**. A fresh clone has no
+trained model, so the prediction panel reads **Model unavailable** until you train and promote
+one — see [Machine learning](#machine-learning-phase-3).
 
 ### Enabling real XAUUSD data
 
@@ -45,6 +52,38 @@ set -a; source ../.env; set +a   # if you created .env
 ./mvnw spring-boot:run           # needs JAVA_HOME pointing at a JDK 21
 ```
 
+## Machine learning (Phase 3)
+
+Details, methodology and results are in **[docs/ML.md](docs/ML.md)**. In short:
+
+- **Target:** over the next 12 × 15m candles (3 hours), is the close-to-close return above
+  `+0.3 × ATR14/close × √12` (UP), below the negative of it (DOWN), or in between (SIDEWAYS).
+- **Features:** 55 leak-free features from 15m candles plus closed 1h and 4h candles. No volume.
+- **Models:** majority baseline, Logistic Regression, XGBoost. Chronological 70/15/15 split with
+  purging, 5-fold walk-forward, calibration on validation, one final test evaluation.
+- **Nothing is promoted automatically**, there is no training endpoint, and a missing model is
+  reported as missing — never replaced by a placeholder forecast.
+- The decision is `WAIT` unless the model beat the baseline, is acceptably calibrated, was trained
+  on real data and is confident enough.
+
+```bash
+cd ml-service
+python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m app.cli assess          # is there enough history?
+.venv/bin/python -m app.cli train           # trains candidates and writes a report
+.venv/bin/python -m app.cli models
+.venv/bin/python -m app.cli promote <model_version>
+```
+
+(or `docker compose run --rm ml-service python -m app.cli ...`). The backend's regular
+collection keeps only ~1000 candles per timeframe; training needs the
+[historical backfill](docs/ML.md#historical-backfill) first.
+
+**Result so far (demo data only):** on the simulated dataset both models beat the baseline
+(test balanced accuracy 0.40–0.42 against 0.33) by learning the simulator's own session
+volatility cycle. That validates the pipeline and says nothing about gold. XGBoost did not
+clearly beat Logistic Regression.
+
 ## Architecture
 
 ```
@@ -60,6 +99,10 @@ Demo dataset ─► DemoMarketDataProvider ───────┤  MarketDataP
               REST API /api/v1/market  (candles, indicators, overview, status, refresh)
                                               ▼
                  React dashboard  (Vite dev proxy → backend; never calls the provider)
+
+PostgreSQL ──(read-only)──► ml-service (Python: dataset, features, training, inference)
+                                  ▲
+        Spring `prediction` package ── /api/v1/predictions ──► React
 ```
 
 ### Backend (`backend/`, Java 21, Spring Boot 3.5, Maven wrapper)
@@ -75,6 +118,8 @@ Demo dataset ─► DemoMarketDataProvider ───────┤  MarketDataP
 | `indicator` | Indicator maths and the indicators service |
 | `market` | Read services (candles, overview, status) and data-status derivation |
 | `api` | REST controller, DTOs, error handling |
+| `prediction` | ML service client, prediction storage, outcome tracking, predictions API |
+| `admin` | Token-guarded historical backfill endpoint |
 | `config` | Typed configuration, CORS, clock |
 
 ### Frontend integration (`src/`)
@@ -190,6 +235,15 @@ See `.env.example`.
 | `DATABASE_URL` / `DATABASE_USERNAME` / `DATABASE_PASSWORD` | local defaults | PostgreSQL connection |
 | `SERVER_PORT` | `8080` | Backend port |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Only needed when not using the dev proxy |
+| `ADMIN_TOKEN` | – | Enables the admin backfill endpoint; empty disables it |
+| `ML_SERVICE_URL` | `http://localhost:8000` | Where the backend reaches the ML service |
+| `ML_SERVICE_TIMEOUT` | `5s` | Timeout for ML service calls |
+| `ML_AUTO_GENERATE` | `true` | Predict automatically for each newly completed 15m candle |
+| `ML_DATABASE_URL` | local default | libpq URL the ML service reads candles from |
+| `ML_ARTIFACT_DIR` | `artifacts` | Models, dataset snapshots, reports |
+| `ML_DATA_SOURCE` | `auto` | Source to train on: `auto`, `TWELVE_DATA`, `DEMO` |
+| `ML_MAX_DATA_AGE_MINUTES` | `45` | Older market data makes a prediction stale |
+| `ML_HORIZON_CANDLES` / `ML_TARGET_ATR_MULTIPLE` / `ML_DECISION_THRESHOLD` | 12 / 0.3 / 0.45 | Experimental target and decision parameters |
 | `VITE_API_BASE_URL` | empty | Backend origin for a deployed frontend build |
 | `VITE_API_PROXY_TARGET` | `http://localhost:8080` | Dev-server proxy target |
 
@@ -198,9 +252,10 @@ See `.env.example`.
 ## Testing
 
 ```bash
-cd backend && ./mvnw test     # 41 tests; in-memory H2 (PostgreSQL mode), no Docker or API key needed
-npm test                      # frontend unit tests (API client, data-status mapping)
-npm run build                 # type-check + production build
+cd backend && ./mvnw test                         # in-memory H2 (PostgreSQL mode), no Docker or API key needed
+cd ml-service && .venv/bin/python -m pytest       # synthetic fixtures, no database needed
+npm test                                          # frontend unit tests
+npm run build                                     # type-check + production build
 ```
 
 Backend tests cover provider response parsing and error classification, the adapter against
@@ -216,6 +271,8 @@ REST API.
   they will be rejected and visible in `market_candle_rejection`.
 - The market calendar (Fri 22:00 – Sun 22:00 UTC closed) is approximate and ignores holidays.
 - Polling only; no streaming, no tick data, no bid/ask.
+- No model has been trained on real XAUUSD data; see docs/ML.md for the ML limitations.
 - Alerts are not evaluated against market data; backtests do not use it.
 - The frontend loads 1000 candles per timeframe up front; there is no lazy history loading.
-- No authentication on the API (local development only).
+- No authentication on the API or the ML service (local development only); the admin endpoint is
+  protected only by a shared token.

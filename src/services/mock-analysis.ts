@@ -10,7 +10,6 @@ import {
   getDataAsOf, getMarketBias, getMarketStructure, getMarketVolatility, getSession, getTimeframeAnalysis,
   getTimeframeSnapshot,
 } from './market-data'
-import { getCurrentPrediction } from './mock-predictions'
 
 const round2 = (value: number) => Math.round(value * 100) / 100
 
@@ -30,10 +29,6 @@ export function getMarketAnalysis(): MarketAnalysis {
   const daily = getTimeframeAnalysis('1D')
   const volatility = getMarketVolatility()
   const signal = getSignalAssessment()
-  const prediction = getCurrentPrediction('1h')
-  const leading = prediction.direction === 'UP' ? prediction.probabilities.up
-    : prediction.direction === 'DOWN' ? prediction.probabilities.down : prediction.probabilities.sideways
-
   const shortTerm = hourlyRead.trend === 'bullish' ? 'Short-term upward momentum'
     : hourlyRead.trend === 'bearish' ? 'Short-term downward pressure' : 'Short-term consolidation'
   const aboveEma = hourly.close >= hourly.ema50
@@ -53,7 +48,6 @@ export function getMarketAnalysis(): MarketAnalysis {
     trendLabel: `${shortTerm}, ${daily.trend} daily backdrop`,
     signal,
     explanation,
-    predictionSummary: `Demo model leans ${prediction.direction} (${leading}%) over the ${prediction.horizon.toLowerCase()} on 1h.`,
     conditions: [
       { text: `Price ${aboveEma ? 'above' : 'below'} EMA 50 on 1h`, tone: aboveEma ? 'bullish' : 'bearish' },
       { text: `${rsiText} (${hourly.rsi.toFixed(1)})`, tone: rsiTone },
@@ -144,7 +138,6 @@ function buildAnalysis(timeframe: Timeframe): Omit<AiAnalysis, 'id' | 'generated
   const daily = getTimeframeAnalysis('1D')
   const structure = getMarketStructure('1h')
   const volatility = getMarketVolatility()
-  const prediction = getCurrentPrediction(timeframe)
 
   // Each check contributes one sentence to either the bullish or bearish list.
   const checks: { bullish: boolean; text: string }[] = [
@@ -184,7 +177,6 @@ function buildAnalysis(timeframe: Timeframe): Omit<AiAnalysis, 'id' | 'generated
       'RSI (14) leaving the 45–55 band with a matching MACD cross.',
     ]
 
-  const leading = Math.max(prediction.probabilities.up, prediction.probabilities.down, prediction.probabilities.sideways)
   return {
     title: `XAUUSD ${timeframe} — ${read.bias === 'neutral' ? 'mixed picture' : `${read.bias} lean`}`,
     timeframe,
@@ -192,7 +184,7 @@ function buildAnalysis(timeframe: Timeframe): Omit<AiAnalysis, 'id' | 'generated
     summary:
       `On the loaded ${timeframe} candles the rule set reads ${read.bias} with ${read.momentum} momentum ` +
       `(${bullishPoints.length} bullish vs ${bearishPoints.length} bearish checks). ` +
-      `The demo model's illustrative lean is ${prediction.direction} at ${leading}% over the ${prediction.horizon.toLowerCase()}.`,
+      'This text is assembled from fixed rules; it does not use the prediction model.',
     supporting: bearishBias ? bearishPoints : bullishPoints,
     conflicting: bearishBias ? bullishPoints : bearishPoints,
     risks: [

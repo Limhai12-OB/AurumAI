@@ -75,6 +75,12 @@ public class ApiExceptionHandler {
         return error(HttpStatus.SERVICE_UNAVAILABLE, "The market data store is unavailable.", request);
     }
 
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    ResponseEntity<ApiError> statusException(org.springframework.web.server.ResponseStatusException e, HttpServletRequest request) {
+        HttpStatus status = HttpStatus.valueOf(e.getStatusCode().value());
+        return error(status, e.getReason() == null ? status.getReasonPhrase() : e.getReason(), request);
+    }
+
     @ExceptionHandler(NoResourceFoundException.class)
     ResponseEntity<ApiError> notFound(NoResourceFoundException e, HttpServletRequest request) {
         return error(HttpStatus.NOT_FOUND, "No such endpoint.", request);

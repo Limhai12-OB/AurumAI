@@ -5,7 +5,6 @@ export interface MarketAnalysis {
   trendLabel: string
   signal: Signal
   explanation: string
-  predictionSummary: string
   conditions: { text: string; tone: Direction }[]
   volatility: Volatility
   agreement: { aligned: number; total: number }
