@@ -11,8 +11,8 @@ import { ALERT_INDICATORS, INDICATOR_OPERATORS, PRICE_OPERATOR_LABELS } from './
 interface AlertFormDialogProps {
   open: boolean
   alert: Alert | null
-  /** Prefills the price field for new alerts. */
-  referencePrice: number
+  /** Prefills the price field for new alerts; null when no market data is loaded. */
+  referencePrice: number | null
   onOpenChange: (open: boolean) => void
   onSubmit: (draft: AlertDraft) => void
 }
@@ -28,11 +28,11 @@ interface FormValues {
   note: string
 }
 
-const toValues = (alert: Alert | null, referencePrice: number): FormValues => ({
+const toValues = (alert: Alert | null, referencePrice: number | null): FormValues => ({
   name: alert?.name ?? '',
   type: alert?.type ?? 'price',
   priceOperator: alert?.price?.operator ?? 'crosses_above',
-  price: String(alert?.price?.price ?? referencePrice),
+  price: String(alert?.price?.price ?? referencePrice ?? ''),
   indicator: alert?.indicator?.indicator ?? 'RSI (14)',
   indicatorOperator: alert?.indicator?.operator ?? 'above',
   indicatorValue: alert?.indicator?.value == null ? '70' : String(alert.indicator.value),
@@ -88,7 +88,7 @@ export function AlertFormDialog({ open, alert, referencePrice, onOpenChange, onS
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{alert ? 'Edit alert' : 'New alert'}</DialogTitle>
-          <DialogDescription>Mock alert stored locally. No market monitoring or notifications run in Phase 1.</DialogDescription>
+          <DialogDescription>Mock alert stored locally. Alerts are not evaluated against market data yet.</DialogDescription>
         </DialogHeader>
         <form
           className="space-y-3.5"

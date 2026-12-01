@@ -4,7 +4,8 @@ import { Panel } from '@/components/shared/Panel'
 import { signalSurface } from '@/lib/tone'
 import { cn, formatPrice } from '@/lib/utils'
 import { getTradeScenarios } from '@/services/mock-analysis'
-import { getMarketOverview } from '@/services/mock-market-data'
+import { getMarketOverview } from '@/services/market-data'
+import { useMarketVersion } from '@/store/market-store'
 import { useSettingsStore } from '@/store/settings-store'
 import type { Signal, TradeScenario } from '@/types'
 import { ScenarioLadder, type LadderLevel } from './ScenarioLadder'
@@ -39,7 +40,8 @@ function buildLadder(scenario: TradeScenario): { levels: LadderLevel[]; bands: {
 
 export function TradeScenarioPanel({ className }: { className?: string }) {
   const preferredRiskReward = useSettingsStore((s) => s.risk.preferredRiskReward)
-  const scenarios = useMemo(() => getTradeScenarios(preferredRiskReward), [preferredRiskReward])
+  const version = useMarketVersion()
+  const scenarios = useMemo(() => getTradeScenarios(preferredRiskReward), [preferredRiskReward, version])
   const [selected, setSelected] = useState<Signal>(() => scenarios.find((s) => s.isActive)?.signal ?? 'WAIT')
   const scenario = scenarios.find((s) => s.signal === selected) ?? scenarios[0]
   const price = getMarketOverview().price

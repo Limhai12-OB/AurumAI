@@ -1,0 +1,31 @@
+# Test configuration: in-memory H2 in PostgreSQL mode, demo provider, no scheduler.
+spring:
+  datasource:
+    url: jdbc:h2:mem:aurumai;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ""
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+  jackson:
+    generator:
+      write-bigdecimal-as-plain: true
+
+aurum:
+  market-data:
+    provider: demo
+    api-key: ""
+    base-url: https://provider.invalid
+    refresh-interval: 5m
+    scheduled-refresh-enabled: false
+    backfill-candles: 600
+    requests-per-minute: 8
+    request-timeout: 2s
+    max-retries: 2
+    manual-refresh-cooldown: 60s
+    cors-allowed-origins: http://localhost:5173

@@ -130,7 +130,7 @@ export default function PredictionsPage() {
           <EmptyState
             icon={SearchX}
             title="No predictions match these filters"
-            description="The demo log covers the weeks before the snapshot date (16 Jan 2025)."
+            description="The seeded demo log covers the weeks before 16 Jan 2025."
             action={<Button variant="outline" size="sm" onClick={() => update(EMPTY_FILTERS)}>Clear filters</Button>}
           />
         ) : (

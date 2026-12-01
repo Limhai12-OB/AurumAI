@@ -2,32 +2,37 @@ import { useMemo } from 'react'
 import { Bar, Cell, ComposedChart, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { ChartTooltip } from '@/components/shared/ChartTooltip'
 import { Panel } from '@/components/shared/Panel'
-import { macd, rsi } from '@/lib/indicators'
 import { formatUtcDateTime } from '@/lib/utils'
-import { getCandles } from '@/services/mock-market-data'
+import { getCandles, getIndicatorSeries } from '@/services/market-data'
+import { useMarketVersion, useSourceTag } from '@/store/market-store'
 import type { Timeframe } from '@/types'
 
 const VISIBLE_BARS = 120
 const axisTick = { fontSize: 10, fill: 'var(--muted-foreground)', fontFamily: 'var(--font-mono)' }
 
-/** RSI and MACD sub-charts calculated from the simulated candles. */
+/** RSI and MACD sub-charts, plotted from the backend-calculated indicator series. */
 export function OscillatorPanel({ timeframe, className }: { timeframe: Timeframe; className?: string }) {
+  const version = useMarketVersion()
+  const tag = useSourceTag()
   const data = useMemo(() => {
     const candles = getCandles(timeframe)
-    const closes = candles.map((c) => c.close)
-    const rsiSeries = rsi(closes)
-    const macdSeries = macd(closes)
+    const series = getIndicatorSeries(timeframe)
     return candles
       .map((c, i) => ({
-        time: c.time, rsi: rsiSeries[i], macd: macdSeries.macd[i], signal: macdSeries.signal[i], histogram: macdSeries.histogram[i],
+        time: c.time,
+        rsi: series.rsi14?.[i] ?? null,
+        macd: series.macd?.[i] ?? null,
+        signal: series.macdSignal?.[i] ?? null,
+        histogram: series.macdHistogram?.[i] ?? null,
       }))
       .slice(-VISIBLE_BARS)
-  }, [timeframe])
+  }, [timeframe, version])
   const latest = data[data.length - 1]
 
   return (
     <Panel
       title="Momentum Oscillators"
+      tag={tag}
       className={className}
       bodyClassName="space-y-4"
       actions={<span className="num text-[11px] text-muted-foreground">{timeframe} · last {VISIBLE_BARS} candles</span>}

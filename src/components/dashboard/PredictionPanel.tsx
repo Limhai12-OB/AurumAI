@@ -1,6 +1,7 @@
 import { Panel } from '@/components/shared/Panel'
 import { cn, formatUtcDateTime } from '@/lib/utils'
 import { getCurrentPrediction } from '@/services/mock-predictions'
+import { useMarketVersion } from '@/store/market-store'
 import type { PredictionDirection, Timeframe } from '@/types'
 
 const OUTCOMES: { key: 'up' | 'down' | 'sideways'; label: PredictionDirection; bar: string; text: string }[] = [
@@ -10,6 +11,7 @@ const OUTCOMES: { key: 'up' | 'down' | 'sideways'; label: PredictionDirection; b
 ]
 
 export function PredictionPanel({ timeframe, className }: { timeframe: Timeframe; className?: string }) {
+  useMarketVersion()
   const prediction = getCurrentPrediction(timeframe)
   const meta = [
     { label: 'Model', value: prediction.model },

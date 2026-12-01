@@ -1,7 +1,8 @@
 import { Panel } from '@/components/shared/Panel'
 import { ToneBadge } from '@/components/shared/ToneBadge'
 import { cn } from '@/lib/utils'
-import { getIndicatorReadings } from '@/services/mock-market-data'
+import { getIndicatorReadings } from '@/services/market-data'
+import { useMarketVersion, useSourceTag } from '@/store/market-store'
 import type { Timeframe } from '@/types'
 
 interface IndicatorPanelProps {
@@ -12,10 +13,13 @@ interface IndicatorPanelProps {
 }
 
 export function IndicatorPanel({ timeframe, columns = 1, className }: IndicatorPanelProps) {
+  useMarketVersion()
+  const tag = useSourceTag()
   const readings = getIndicatorReadings(timeframe)
   return (
     <Panel
       title="Technical Indicators"
+      tag={tag}
       className={className}
       bodyClassName="p-0"
       actions={<span className="num text-[11px] text-muted-foreground">{timeframe}</span>}

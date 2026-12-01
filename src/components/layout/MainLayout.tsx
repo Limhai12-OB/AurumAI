@@ -2,6 +2,7 @@ import { Loader2 } from 'lucide-react'
 import { Suspense, useEffect, useState } from 'react'
 import { Outlet, useLocation } from 'react-router'
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
+import { useMarketStore } from '@/store/market-store'
 import { Header } from './Header'
 import { Sidebar, SidebarContent } from './Sidebar'
 
@@ -16,6 +17,12 @@ function PageFallback() {
 export function MainLayout() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const { pathname } = useLocation()
+  const status = useMarketStore((s) => s.status)
+  const footer = !status || status.status === 'UNAVAILABLE'
+    ? 'Market data unavailable · analysis modules are unvalidated demos · not financial advice'
+    : status.mode === 'DEMO'
+      ? 'Demo mode · simulated dataset, not real XAUUSD prices · not financial advice'
+      : `Market data: ${status.provider} · polled, not streaming · predictions, scenarios and AI analysis are unvalidated demos · not financial advice`
 
   useEffect(() => {
     document.getElementById('main-scroll')?.scrollTo({ top: 0 })
@@ -43,10 +50,8 @@ export function MainLayout() {
         </main>
         <footer className="flex h-7 shrink-0 items-center gap-2 border-t bg-surface px-3 text-[11px] text-muted-foreground sm:px-5">
           <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden />
-          <span className="truncate">
-            Simulated data · fixed demo snapshot · no live market connection · not financial advice
-          </span>
-          <span className="num ml-auto hidden shrink-0 sm:block">AurumAI v0.1 · Phase 1</span>
+          <span className="truncate">{footer}</span>
+          <span className="num ml-auto hidden shrink-0 sm:block">AurumAI v0.2 · Phase 2</span>
         </footer>
       </div>
     </div>

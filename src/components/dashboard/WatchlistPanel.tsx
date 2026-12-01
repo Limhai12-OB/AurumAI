@@ -4,12 +4,14 @@ import { Panel } from '@/components/shared/Panel'
 import { Sparkline } from '@/components/shared/Sparkline'
 import { toneOfNumber, toneText } from '@/lib/tone'
 import { cn, formatPercent, formatPrice } from '@/lib/utils'
-import { getWatchlist } from '@/services/mock-market-data'
+import { getWatchlist } from '@/services/market-data'
+import { useMarketVersion } from '@/store/market-store'
 
 export function WatchlistPanel({ className }: { className?: string }) {
+  useMarketVersion()
   const items = getWatchlist()
   return (
-    <Panel title="Watchlist" tag="Demo values" className={className} bodyClassName="flex flex-col p-0">
+    <Panel title="Watchlist" tag="Locked rows are placeholders" className={className} bodyClassName="flex flex-col p-0">
       <ul className="divide-y">
         {items.map((item) => {
           const row = (
@@ -24,7 +26,9 @@ export function WatchlistPanel({ className }: { className?: string }) {
               <Sparkline values={item.sparkline} className={cn(!item.active && 'opacity-60')} />
               <span className="w-20 text-right">
                 <span className="num block text-xs text-foreground">{formatPrice(item.price, item.decimals)}</span>
-                <span className={cn('num block text-[11px]', toneText[toneOfNumber(item.changePercent)])}>{formatPercent(item.changePercent)}</span>
+                <span className={cn('num block text-[11px]', item.changePercent === null ? 'text-muted-foreground' : toneText[toneOfNumber(item.changePercent)])}>
+                  {item.changePercent === null ? '—' : formatPercent(item.changePercent)}
+                </span>
               </span>
             </>
           )
@@ -42,7 +46,7 @@ export function WatchlistPanel({ className }: { className?: string }) {
         })}
       </ul>
       <p className="mt-auto border-t px-3.5 py-2.5 text-[11px] leading-4 text-muted-foreground">
-        XAUUSD is the only analysable instrument in Phase 1. Locked rows are static context values.
+        XAUUSD is the only connected instrument. Locked rows are static placeholder values, not market data.
       </p>
     </Panel>
   )

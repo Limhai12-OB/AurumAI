@@ -3,6 +3,7 @@ import { SignalBadge, ToneBadge } from '@/components/shared/ToneBadge'
 import { toneDot } from '@/lib/tone'
 import { cn, formatUtcDateTime } from '@/lib/utils'
 import { getMarketAnalysis } from '@/services/mock-analysis'
+import { useMarketVersion } from '@/store/market-store'
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -14,11 +15,12 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 }
 
 export function MarketAnalysisPanel({ className }: { className?: string }) {
+  useMarketVersion()
   const analysis = getMarketAnalysis()
   const { aligned, total } = analysis.agreement
 
   return (
-    <Panel title="Market Analysis" className={className} bodyClassName="flex flex-col p-0">
+    <Panel title="Market Analysis" tag="Rule-based · unvalidated" className={className} bodyClassName="flex flex-col p-0">
       <div className="divide-y px-3.5">
         <Row label="Market bias"><ToneBadge tone={analysis.bias} /></Row>
         <Row label="Trend">{analysis.trendLabel}</Row>
@@ -61,7 +63,7 @@ export function MarketAnalysisPanel({ className }: { className?: string }) {
       </div>
 
       <div className="mt-auto border-t px-3.5 py-2 text-[11px] text-muted-foreground">
-        Mock analysis · not a market assessment · <span className="num">{formatUtcDateTime(analysis.asOf)}</span>
+        Rule-based demo read · not a market assessment · <span className="num">{formatUtcDateTime(analysis.asOf)}</span>
       </div>
     </Panel>
   )

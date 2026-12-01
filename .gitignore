@@ -2,3 +2,12 @@ node_modules
 dist
 *.local
 .DS_Store
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Backend build output
+backend/target
+backend/.mvn/wrapper/maven-wrapper.jar

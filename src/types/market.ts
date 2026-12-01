@@ -8,8 +8,14 @@ export interface Candle {
   high: number
   low: number
   close: number
-  volume: number
+  /** Null when the data source supplies no volume (typical for spot gold). */
+  volume: number | null
+  /** False while the candle's interval is still in progress. */
+  complete: boolean
 }
+
+/** An indicator series aligned to a candle array; null where the value is not defined. */
+export type Series = (number | null)[]
 
 export type Direction = 'bullish' | 'bearish' | 'neutral'
 export type Strength = 'weak' | 'moderate' | 'strong'
@@ -21,16 +27,17 @@ export interface MarketOverview {
   symbol: string
   name: string
   price: number
-  change: number
-  changePercent: number
-  dayOpen: number
-  dayHigh: number
-  dayLow: number
-  previousClose: number
+  /** Null when the previous daily close is not available. */
+  change: number | null
+  changePercent: number | null
+  dayOpen: number | null
+  dayHigh: number | null
+  dayLow: number | null
+  previousClose: number | null
   trend: Direction
   volatility: Volatility
   session: Session
-  /** Unix seconds of the dataset snapshot the values were derived from. */
+  /** Unix seconds: open time of the latest candle the price was read from. */
   asOf: number
 }
 
@@ -49,7 +56,8 @@ export interface TimeframeSnapshot {
   bbUpper: number
   bbMiddle: number
   bbLower: number
-  vwap: number
+  /** Null when the data source has no volume to weight by. */
+  vwap: number | null
 }
 
 export interface TimeframeAnalysis {
@@ -102,9 +110,9 @@ export interface WatchlistItem {
   symbol: string
   name: string
   price: number
-  changePercent: number
+  changePercent: number | null
   decimals: number
-  /** Only XAUUSD is analysable in Phase 1; the rest are static context rows. */
+  /** Only XAUUSD is backed by market data; the rest are static context rows. */
   active: boolean
   sparkline: number[]
 }

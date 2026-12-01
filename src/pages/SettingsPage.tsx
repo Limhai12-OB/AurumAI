@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { cn, formatCurrency } from '@/lib/utils'
 import { useAppStore } from '@/store/app-store'
+import { useMarketStore } from '@/store/market-store'
 import { DEFAULT_SETTINGS, useSettingsStore } from '@/store/settings-store'
 import type { RiskBasis, SizingMethod, Theme } from '@/types'
 
@@ -40,6 +41,7 @@ export default function SettingsPage() {
   const settings = useSettingsStore()
   const setTimeframe = useAppStore((s) => s.setTimeframe)
   const { hash } = useLocation()
+  const dataStatus = useMarketStore((s) => s.status)
   const [stopDistance, setStopDistance] = useState(8)
 
   useEffect(() => {
@@ -145,8 +147,12 @@ export default function SettingsPage() {
       </Panel>
 
       <div id="application" className="scroll-mt-4">
-        <Panel title="Application" tag="Placeholders" bodyClassName="divide-y py-0">
-          <Placeholder label="Market data provider" value="Built-in simulated dataset" note="Real market-data integrations arrive in a later phase." />
+        <Panel title="Application" tag="Read-only" bodyClassName="divide-y py-0">
+          <Placeholder
+            label="Market data provider"
+            value={dataStatus ? `${dataStatus.provider}${dataStatus.mode === 'DEMO' ? '' : ' · polled'}` : 'Backend not reachable'}
+            note="Chosen on the backend with MARKET_DATA_PROVIDER and MARKET_DATA_API_KEY. Credentials are never sent to or stored in the browser."
+          />
           <Placeholder label="AI provider" value="None — template-based mock" note="No AI API is connected and no credentials are stored." />
           <Placeholder label="Prediction model" value="Demo Model (rule-based)" note="Model selection and parameters will be configurable once a trained model exists." />
         </Panel>

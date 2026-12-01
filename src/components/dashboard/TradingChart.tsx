@@ -9,11 +9,12 @@ import { SimTag } from '@/components/shared/SimTag'
 import { TimeframeSelector } from '@/components/shared/TimeframeSelector'
 import { Button } from '@/components/ui/button'
 import {
-  CHART_PALETTES, OVERLAY_COLORS, baseChartOptions, buildOverlaySeries, toCandleData, toLineData, toVolumeData,
+  CHART_PALETTES, OVERLAY_COLORS, baseChartOptions, toCandleData, toLineData, toVolumeData,
   type OverlayLineKey,
 } from '@/lib/chart-utils'
 import { cn, formatCompact, formatPercent, formatPrice, formatUtcDateTime, formatUtcDate } from '@/lib/utils'
-import { getCandles, getMarketStructure } from '@/services/mock-market-data'
+import { getCandles, getIndicatorSeries, getMarketStructure } from '@/services/market-data'
+import { useMarketVersion, useSourceTag } from '@/store/market-store'
 import { useAppStore, type OverlayKey } from '@/store/app-store'
 import { useSettingsStore } from '@/store/settings-store'
 
@@ -60,14 +61,20 @@ export function TradingChart({ className, heightClassName = 'h-[440px] lg:h-auto
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
 
-  const candles = useMemo(() => getCandles(timeframe), [timeframe])
-  const overlaySeries = useMemo(() => buildOverlaySeries(candles), [candles])
-  const structure = useMemo(() => getMarketStructure('1h'), [])
+  // `version` changes when a refreshed dataset is installed.
+  const version = useMarketVersion()
+  const tag = useSourceTag()
+  const candles = useMemo(() => getCandles(timeframe), [timeframe, version])
+  const overlaySeries = useMemo(() => getIndicatorSeries(timeframe), [timeframe, version])
+  const structure = useMemo(() => getMarketStructure('1h'), [version])
+  const hasVolume = useMemo(() => candles.some((c) => c.volume !== null), [candles])
 
   const containerRef = useRef<HTMLDivElement>(null)
   const apiRef = useRef<ChartApi | null>(null)
   const priceLinesRef = useRef<IPriceLine[]>([])
   const indexByTimeRef = useRef(new Map<number, number>())
+  /** Which chart instance/timeframe the view was last positioned for. */
+  const viewKeyRef = useRef('')
 
   const resetView = useCallback(() => {
     const api = apiRef.current
@@ -136,7 +143,13 @@ export function TradingChart({ className, heightClassName = 'h-[440px] lg:h-auto
     api.volume.setData(toVolumeData(candles, CHART_PALETTES[theme]))
     for (const key of LINE_KEYS) api.lines[key].setData(toLineData(candles, overlaySeries[key]))
     setHoverIndex(null)
-    resetView()
+    // Position the view when the timeframe or chart instance changes, but keep the user's
+    // zoom and scroll position when the same timeframe is simply refreshed with new candles.
+    const viewKey = `${timeframe}|${theme}|${attempt}`
+    if (viewKeyRef.current !== viewKey) {
+      viewKeyRef.current = viewKey
+      resetView()
+    }
   }, [candles, overlaySeries, timeframe, theme, attempt, resetView])
 
   // Overlay and volume visibility.
@@ -144,8 +157,8 @@ export function TradingChart({ className, heightClassName = 'h-[440px] lg:h-auto
     const api = apiRef.current
     if (!api) return
     for (const key of LINE_KEYS) api.lines[key].applyOptions({ visible: overlays[LINE_OWNERS[key]] })
-    api.volume.applyOptions({ visible: showVolume })
-  }, [overlays, showVolume, theme, attempt])
+    api.volume.applyOptions({ visible: showVolume && hasVolume })
+  }, [overlays, showVolume, hasVolume, theme, attempt])
 
   // Support / resistance price lines from the simulated market structure.
   useEffect(() => {
@@ -207,7 +220,7 @@ export function TradingChart({ className, heightClassName = 'h-[440px] lg:h-auto
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3.5 py-2">
         <div className="flex items-center gap-2">
           <span className="num text-xs font-semibold text-foreground">XAUUSD</span>
-          <SimTag />
+          <SimTag label={tag} />
         </div>
         <TimeframeSelector value={timeframe} onChange={setTimeframe} />
         <div role="group" aria-label="Chart overlays" className="flex flex-wrap items-center gap-1">
@@ -269,17 +282,18 @@ export function TradingChart({ className, heightClassName = 'h-[440px] lg:h-auto
                   <span className={change >= 0 ? 'text-bull' : 'text-bear'}>
                     {formatPercent((change / previousClose) * 100)}
                   </span>
-                  {showVolume && (
+                  {showVolume && candle.volume !== null && (
                     <span>
                       <span className="text-muted-foreground">Vol </span>
                       <span className="text-foreground">{formatCompact(candle.volume)}</span>
                     </span>
                   )}
+                  {!candle.complete && <span className="font-sans text-primary">forming</span>}
                 </div>
                 {activeLines.length > 0 && (
                   <div className="flex flex-wrap gap-x-3">
                     {activeLines.map((key) => {
-                      const value = overlaySeries[key][index]
+                      const value = overlaySeries[key]?.[index] ?? null
                       return (
                         <span key={key} style={{ color: OVERLAY_COLORS[LINE_OWNERS[key] as keyof typeof OVERLAY_COLORS] }}>
                           {lineLabels[key]} {value === null ? '—' : formatPrice(value)}

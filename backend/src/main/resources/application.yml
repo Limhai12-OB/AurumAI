@@ -1,0 +1,44 @@
+server:
+  port: ${SERVER_PORT:8080}
+
+spring:
+  application:
+    name: aurumai-backend
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/aurumai}
+    username: ${DATABASE_USERNAME:aurumai}
+    password: ${DATABASE_PASSWORD:aurumai}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate   # schema is owned by Flyway migrations
+    properties:
+      hibernate.jdbc.time_zone: UTC
+      hibernate.jdbc.batch_size: 200
+      hibernate.order_inserts: true
+      hibernate.order_updates: true
+  flyway:
+    enabled: true
+  jackson:
+    default-property-inclusion: always
+    generator:
+      write-bigdecimal-as-plain: true
+
+aurum:
+  market-data:
+    # auto = Twelve Data when an API key is configured, otherwise the labelled demo dataset.
+    provider: ${MARKET_DATA_PROVIDER:auto}
+    api-key: ${MARKET_DATA_API_KEY:}
+    base-url: ${MARKET_DATA_BASE_URL:https://api.twelvedata.com}
+    refresh-interval: ${MARKET_DATA_REFRESH_INTERVAL:5m}
+    scheduled-refresh-enabled: ${MARKET_DATA_SCHEDULED_REFRESH:true}
+    backfill-candles: ${MARKET_DATA_BACKFILL_CANDLES:1000}
+    requests-per-minute: ${MARKET_DATA_REQUESTS_PER_MINUTE:8}
+    request-timeout: ${MARKET_DATA_REQUEST_TIMEOUT:10s}
+    max-retries: ${MARKET_DATA_MAX_RETRIES:2}
+    manual-refresh-cooldown: ${MARKET_DATA_MANUAL_REFRESH_COOLDOWN:60s}
+    cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+
+logging:
+  level:
+    com.aurumai: INFO

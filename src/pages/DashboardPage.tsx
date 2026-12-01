@@ -9,10 +9,11 @@ import { PredictionPanel } from '@/components/dashboard/PredictionPanel'
 import { TradeScenarioPanel } from '@/components/dashboard/TradeScenarioPanel'
 import { TradingChart } from '@/components/dashboard/TradingChart'
 import { WatchlistPanel } from '@/components/dashboard/WatchlistPanel'
+import { MarketDataGate } from '@/components/shared/MarketDataGate'
 import { useAppStore } from '@/store/app-store'
 import { useSettingsStore } from '@/store/settings-store'
 
-export function DashboardPage() {
+function DashboardContent() {
   const timeframe = useAppStore((s) => s.timeframe)
   const { showWatchlist, showMarketContext, showMarketStructure } = useSettingsStore((s) => s.dashboard)
 
@@ -44,5 +45,13 @@ export function DashboardPage() {
         </div>
       )}
     </div>
+  )
+}
+
+export function DashboardPage() {
+  return (
+    <MarketDataGate>
+      <DashboardContent />
+    </MarketDataGate>
   )
 }

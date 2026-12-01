@@ -5,10 +5,11 @@ import { MarketStructurePanel } from '@/components/dashboard/MarketStructurePane
 import { MultiTimeframePanel } from '@/components/dashboard/MultiTimeframePanel'
 import { PredictionPanel } from '@/components/dashboard/PredictionPanel'
 import { TradingChart } from '@/components/dashboard/TradingChart'
+import { MarketDataGate } from '@/components/shared/MarketDataGate'
 import { OscillatorPanel } from '@/features/analysis/OscillatorPanel'
 import { useAppStore } from '@/store/app-store'
 
-export default function MarketAnalysisPage() {
+function MarketAnalysisContent() {
   const timeframe = useAppStore((s) => s.timeframe)
 
   return (
@@ -31,5 +32,13 @@ export default function MarketAnalysisPage() {
 
       <AiAnalysisCard timeframe={timeframe} showHistory />
     </div>
+  )
+}
+
+export default function MarketAnalysisPage() {
+  return (
+    <MarketDataGate>
+      <MarketAnalysisContent />
+    </MarketDataGate>
   )
 }

@@ -2,71 +2,220 @@
 
 Trading intelligence dashboard for **XAUUSD** (Gold / US Dollar).
 
-**Phase 1 is a frontend-only build on simulated data.** There is no live market
-feed, no AI model, no broker connection and no backend. Every price, indicator
-value, prediction, scenario and backtest result is generated from a fixed,
-seeded mock dataset and is labelled as simulated in the UI.
+- **Phase 1** — React dashboard (chart, indicators, multi-timeframe view, journal, alerts, …).
+- **Phase 2 (this phase)** — market data infrastructure: a Spring Boot backend that collects
+  XAUUSD candles from a provider, validates them, stores them in PostgreSQL and serves them to
+  the dashboard, which no longer generates any prices itself.
 
-## Run
+> **Data honesty.** Without a provider API key the backend runs in **demo mode** and serves a
+> simulated dataset that is labelled as such everywhere. Real-provider access has been
+> implemented and tested against recorded responses, but **has not been verified with a real
+> API key** (none was available). Predictions, trade scenarios, AI analysis and backtests are
+> still unvalidated demos regardless of the data source. Nothing here is financial advice.
+
+## Quick start
+
+Requirements: Docker, Node 20+. (Java 21 only if you run the backend outside Docker.)
 
 ```bash
+cp .env.example .env            # optional: add MARKET_DATA_API_KEY for real data
+docker compose up -d --build    # PostgreSQL + backend on http://localhost:8080
 npm install
-npm run dev        # http://localhost:5173
-npm run build      # type-check + production build into dist/
-npm run preview    # serve the production build
+npm run dev                     # dashboard on http://localhost:5173
 ```
 
-Requires Node 20+.
+The header shows the data status. With no key it reads **Demo mode**.
 
-## Stack
+### Enabling real XAUUSD data
 
-React 19 · TypeScript · Vite · Tailwind CSS v4 · shadcn/ui (Radix) · Lucide ·
-TradingView Lightweight Charts v5 · Recharts · React Router · Zustand.
+1. Create a Twelve Data account and API key at <https://twelvedata.com>.
+2. Put it in `.env`: `MARKET_DATA_API_KEY=your_key` (never commit `.env`).
+3. `docker compose up -d backend` (or restart the host-run backend).
 
-## Structure
+On startup the backend backfills each timeframe and the header changes to **Connected**. If the
+key is rejected or the plan does not cover XAU/USD, the header shows **Unavailable** with the
+provider's error — the app does not fall back to demo prices.
 
-```
-src/
-  app/          App shell, router, navigation config
-  components/
-    layout/     Sidebar, Header, MainLayout, search, notifications, user menu
-    dashboard/  Chart and dashboard panels (reused by the analysis page)
-    shared/     Panel, badges, selectors, form helpers, empty states
-    ui/         shadcn/ui primitives
-  features/     Page-specific pieces: analysis, backtest, journal, alerts
-  pages/        One component per route
-  services/     Mock data layer (the only place mock values live)
-  store/        Zustand stores (app, settings, analysis, journal, alerts)
-  lib/          Indicators, chart helpers, formatting, PRNG
-  types/        Shared domain types
-  styles/       Theme tokens and base styles
+### Running the backend on the host instead
+
+```bash
+docker compose up -d postgres
+cd backend
+set -a; source ../.env; set +a   # if you created .env
+./mvnw spring-boot:run           # needs JAVA_HOME pointing at a JDK 21
 ```
 
-## How the mock data works
+## Architecture
 
-- `services/mock-market-data.ts` generates one deterministic 5-minute series
-  (seeded PRNG, drift regimes, volatility clustering, session activity) ending
-  at a fixed snapshot time, then aggregates it into 15m / 1h / 4h / 1D.
-- Indicators (EMA, Bollinger, RSI, MACD, ATR, VWAP) are **calculated** from
-  those candles in `lib/indicators.ts`. Trend, bias, multi-timeframe agreement,
-  market structure, the signal assessment, scenarios and the demo prediction are
-  all derived from the same series, so the panels agree with the chart.
-- The "AI analysis" is template text filled from those derived values after an
-  artificial delay. Backtest results come from a seeded random process keyed on
-  the form input. Neither involves a model or an engine.
-- Journal entries, alerts, settings and generated analyses persist in
-  `localStorage` (`aurumai.*` keys).
+```
+Twelve Data ──► TwelveDataProvider (adapter) ─┐
+Demo dataset ─► DemoMarketDataProvider ───────┤  MarketDataProvider interface
+                                              ▼
+                        MarketDataCollectionService  (backfill, incremental, scheduling, run lock)
+                                              ▼
+                              CandleValidator  (reject + record, never repair)
+                                              ▼
+                         PostgreSQL  (Flyway schema, one row per candle per source)
+                                              ▼
+              REST API /api/v1/market  (candles, indicators, overview, status, refresh)
+                                              ▼
+                 React dashboard  (Vite dev proxy → backend; never calls the provider)
+```
 
-## Adding real integrations later
+### Backend (`backend/`, Java 21, Spring Boot 3.5, Maven wrapper)
 
-Components depend only on the types in `src/types` and the functions exported
-from `src/services`. To connect real systems, replace the bodies of those
-functions (market data, `generateMockAnalysis`, `runMockBacktest`, prediction
-history) with API calls; the market-data getters are synchronous today and will
-need to become async (e.g. behind a query hook) when they do.
+| Package | Responsibility |
+|---|---|
+| `provider` | `MarketDataProvider` abstraction, error classification, provider selection |
+| `provider.twelvedata` | Twelve Data adapter: auth header, symbol/interval mapping, parsing, retries, local rate limiter |
+| `provider.demo` | Deterministic simulated dataset used when no key is configured |
+| `validation` | Candle validation and normalisation |
+| `persistence` | JPA entities, repositories, `CandleStore` (upsert, queries) |
+| `collection` | Backfill / incremental collection, scheduler, manual-refresh guard, market calendar |
+| `indicator` | Indicator maths and the indicators service |
+| `market` | Read services (candles, overview, status) and data-status derivation |
+| `api` | REST controller, DTOs, error handling |
+| `config` | Typed configuration, CORS, clock |
 
-## Notes
+### Frontend integration (`src/`)
 
-- Chart: drag to pan, Ctrl/⌘ + scroll (or pinch) to zoom, plain scroll moves the
-  page. In full-screen mode the wheel zooms directly.
-- Not financial advice. Nothing in this app is a trading recommendation.
+- `services/market-api.ts` — typed client for the backend.
+- `services/market-dataset.ts` — loads candles + indicator series for all five timeframes.
+- `services/market-data.ts` — synchronous read model the existing panels use.
+- `store/market-store.ts` — load / refresh / polling state; `components/layout/DataStatusBadge.tsx`
+  shows provider, mode, status, last update and a refresh button.
+- Indicators are calculated **once, on the backend**; the chart overlays, indicator cards and
+  oscillator panel all read those series, so they cannot disagree.
+- If the backend is unreachable or has no data, market pages show an explicit unavailable state.
+
+## Market data provider
+
+**Selected: [Twelve Data](https://twelvedata.com/docs)** (`GET /time_series`).
+
+| Considered | Outcome |
+|---|---|
+| **Twelve Data** | Chosen. Documented REST API, API-key auth, all five intervals native (`5min`, `15min`, `1h`, `4h`, `1day`), up to 5000 candles per call, date-range queries, explicit error codes. Docs and error format were checked against the live API. |
+| OANDA v20 | Strong candidate (bid/ask/mid candles, `complete` flag, tick volume, free practice account). Its documentation could not be reached from the development environment, so no adapter was written from unverified assumptions. A good second adapter. |
+| Dukascopy | No documented public REST API for candles was found; not suitable. |
+
+What you need to know about Twelve Data:
+
+- **Plan.** Twelve Data lists XAU/USD under *commodities* (precious metals), and its pricing table
+  shows commodities market data as **not included in the free Basic plan** (Grow or higher).
+  This has not been confirmed with a real key; if a key lacks access the backend reports
+  `PLAN_RESTRICTED` in the status.
+- **Rate limits.** Basic: 8 credits/minute, 800/day; one call = one credit. The backend makes
+  one call per timeframe per refresh, only when a new candle of that timeframe has started —
+  about 415 calls on a full trading day — and stops a run on a 429.
+- **Timestamps.** Candle **open** time. Requests use `timezone=UTC`. Daily candles carry a date
+  only and are stored as 00:00 UTC; the provider does not document its daily session boundary.
+- **Volume.** Not supplied for spot FX-style symbols (confirmed for forex; expected for XAU/USD),
+  so volume is stored as `NULL`, the volume histogram is hidden and VWAP is reported unavailable.
+- **Price type.** Bid/ask/mid is not documented by the provider.
+- **Freshness.** Data is **polled**, not streamed. The UI never calls it "live".
+- **Licence.** Individual plans are for personal/internal use; showing the data to other users
+  requires a Twelve Data business plan.
+
+Adding another provider: implement `MarketDataProvider`, add a `DataSource` constant, register it
+in `ProviderConfiguration`. Nothing else changes.
+
+## Supported timeframes
+
+`5m`, `15m`, `1h`, `4h`, `1d` — fetched natively from the provider (no aggregation in live mode).
+The API accepts `1d` or `1D`.
+
+Candle rules:
+
+- Intraday candles up to 1h must sit on exact UTC multiples of their duration; 4h on a whole
+  hour; daily on 00:00 UTC. Anything else is rejected.
+- `complete=false` marks the candle that was still forming when collected. It is updated in place
+  on later refreshes and shown as "forming" in the chart legend.
+- Gaps (weekends, holidays, provider outages) are left as gaps. Candles are never synthesised.
+
+## Data validation
+
+Every provider row is checked before storage: missing/unparseable fields, non-positive prices,
+high < low, open/close outside the range, negative volume, future timestamps, boundary
+alignment, duplicates and ordering. Rejected rows are logged and written to
+`market_candle_rejection` with the reason; they are never repaired or replaced.
+
+## Database
+
+PostgreSQL, schema managed by Flyway (`backend/src/main/resources/db/migration`). Hibernate runs
+with `ddl-auto: validate`.
+
+| Table | Purpose |
+|---|---|
+| `market_candle` | `symbol, timeframe, candle_timestamp (timestamptz), open/high/low/close NUMERIC(18,5), volume NUMERIC(20,4) NULL, data_source, complete, validation_status, created_at, updated_at`. Unique on `(symbol, timeframe, data_source, candle_timestamp)`, which is also the query index. |
+| `market_candle_rejection` | Audit trail of rejected provider rows. |
+| `market_data_sync` | Last attempt / success / error per timeframe and source. |
+
+Demo and provider candles are stored under different `data_source` values and are never mixed
+in a response.
+
+## API
+
+Base path `/api/v1/market`. Errors return `{status, error, message, timestamp, path}`.
+
+| Endpoint | Description |
+|---|---|
+| `GET /overview` | Latest price (close of newest 5m candle), its timestamp, change vs the previous daily close, day O/H/L, data status. Values that cannot be derived are `null`. |
+| `GET /candles?symbol=XAUUSD&timeframe=15m&limit=500&from=&to=` | Chronological candles. `limit` 1–5000 (default 500); `from`/`to` are ISO-8601 instants. |
+| `GET /indicators?symbol=XAUUSD&timeframe=1h&limit=500` | Indicator series aligned to candle times, plus latest values with `OK` / `INSUFFICIENT_DATA` / `UNAVAILABLE`. |
+| `GET /status` | Data status, database health, refresh in progress, last provider error, per-timeframe counts and sync times. |
+| `POST /refresh` | Controlled refresh of all timeframes. `409` if a run is active, `429` + `Retry-After` inside the cooldown (default 60 s). |
+
+Data status values: `CONNECTED`, `DELAYED`, `UPDATING`, `STALE`, `UNAVAILABLE`, `DEMO`.
+
+## Technical indicators
+
+Calculated in `IndicatorCalculator` from stored candles: EMA 20/50/200 (SMA-seeded), RSI 14 and
+ATR 14 (Wilder smoothing), MACD 12/26/9, Bollinger Bands 20/2 (population σ), session VWAP
+(re-anchored each UTC day; only when volume exists, intraday only). Warm-up positions are `null`;
+300 extra candles are loaded before the requested window so EMA 200 is defined across it.
+
+## Environment variables
+
+See `.env.example`.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MARKET_DATA_PROVIDER` | `auto` | `auto` (Twelve Data if a key is set, else demo), `twelvedata`, `demo` |
+| `MARKET_DATA_API_KEY` | – | Twelve Data API key (backend only) |
+| `MARKET_DATA_BASE_URL` | `https://api.twelvedata.com` | Provider base URL |
+| `MARKET_DATA_REFRESH_INTERVAL` | `5m` | Minimum gap between provider calls per timeframe |
+| `MARKET_DATA_REQUESTS_PER_MINUTE` | `8` | Local request budget |
+| `MARKET_DATA_BACKFILL_CANDLES` | `1000` | Candles requested per timeframe on first run |
+| `MARKET_DATA_SCHEDULED_REFRESH` | `true` | Disable to refresh only manually |
+| `DATABASE_URL` / `DATABASE_USERNAME` / `DATABASE_PASSWORD` | local defaults | PostgreSQL connection |
+| `SERVER_PORT` | `8080` | Backend port |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5173` | Only needed when not using the dev proxy |
+| `VITE_API_BASE_URL` | empty | Backend origin for a deployed frontend build |
+| `VITE_API_PROXY_TARGET` | `http://localhost:8080` | Dev-server proxy target |
+
+`MARKET_DATA_API_SECRET` is not used: Twelve Data authenticates with a single key.
+
+## Testing
+
+```bash
+cd backend && ./mvnw test     # 41 tests; in-memory H2 (PostgreSQL mode), no Docker or API key needed
+npm test                      # frontend unit tests (API client, data-status mapping)
+npm run build                 # type-check + production build
+```
+
+Backend tests cover provider response parsing and error classification, the adapter against
+mocked HTTP (auth header, retries, rate limiter), candle validation, indicator maths with
+hand-computed values, persistence (duplicates, forming-candle updates, source separation),
+collection behaviour (backfill, incremental, cooldown, market-closed, rate-limit abort) and the
+REST API.
+
+## Known limitations
+
+- Real Twelve Data access is unverified without a key, including whether the daily and 4h
+  candle boundaries for XAU/USD match the assumptions above. If 4h candles are not hour-aligned
+  they will be rejected and visible in `market_candle_rejection`.
+- The market calendar (Fri 22:00 – Sun 22:00 UTC closed) is approximate and ignores holidays.
+- Polling only; no streaming, no tick data, no bid/ask.
+- Alerts are not evaluated against market data; backtests do not use it.
+- The frontend loads 1000 candles per timeframe up front; there is no lazy history loading.
+- No authentication on the API (local development only).

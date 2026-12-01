@@ -2,7 +2,8 @@ import { Panel } from '@/components/shared/Panel'
 import { ToneText } from '@/components/shared/ToneBadge'
 import { capitalise } from '@/lib/tone'
 import { cn } from '@/lib/utils'
-import { getMarketBias, getMultiTimeframeAnalysis } from '@/services/mock-market-data'
+import { getMarketBias, getMultiTimeframeAnalysis } from '@/services/market-data'
+import { useMarketVersion } from '@/store/market-store'
 import { useAppStore } from '@/store/app-store'
 import type { Strength } from '@/types'
 
@@ -26,13 +27,14 @@ function MomentumMeter({ strength }: { strength: Strength }) {
 }
 
 export function MultiTimeframePanel({ className }: { className?: string }) {
+  useMarketVersion()
   const rows = getMultiTimeframeAnalysis()
   const { bias, aligned, total } = getMarketBias()
   const timeframe = useAppStore((s) => s.timeframe)
   const setTimeframe = useAppStore((s) => s.setTimeframe)
 
   return (
-    <Panel title="Multi-Timeframe Analysis" className={className} bodyClassName="flex flex-col p-0">
+    <Panel title="Multi-Timeframe Analysis" tag="Rule-based · unvalidated" className={className} bodyClassName="flex flex-col p-0">
       <div className="overflow-x-auto">
         <table className="data-table">
           <thead>

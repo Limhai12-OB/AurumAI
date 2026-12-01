@@ -1,32 +1,17 @@
 /**
- * Simulated XAUUSD market data.
+ * Synchronous read model over the loaded market dataset.
  *
- * Everything here is generated deterministically from a fixed seed and a fixed
- * snapshot time — it is NOT real or live market data. A single 5-minute base
- * series is generated once and aggregated into the higher timeframes, so every
- * timeframe, indicator and derived panel in the app stays internally consistent.
- *
- * Phase 2 seam: replace the bodies of the exported `get*` functions with calls
- * to a real market-data provider; the rest of the app only depends on the types.
+ * Candles and indicator values come from the AurumAI backend (see `market-dataset.ts`);
+ * nothing here generates prices. The functions below only derive presentation data from
+ * them — trend, bias, multi-timeframe agreement and market structure are simple rule-based
+ * reads of those candles. They are deterministic, but they are not validated signals.
  */
-import { atr, bollinger, ema, lastValue, macd, rsi, vwap } from '@/lib/indicators'
-import { createRandom } from '@/lib/prng'
 import type {
-  Candle, Direction, IndicatorReading, MarketOverview, MarketStructure, PriceZone, Session, Strength,
-  SwingPoint, Timeframe, TimeframeAnalysis, TimeframeSnapshot, Volatility, WatchlistItem,
+  Candle, Direction, IndicatorKey, IndicatorReading, MarketOverview, MarketStructure, PriceZone, Series, Session,
+  Strength, SwingPoint, Timeframe, TimeframeAnalysis, TimeframeSnapshot, Volatility, WatchlistItem,
 } from '@/types'
 import { TIMEFRAMES } from '@/types'
-
-const BAR_SECONDS = 300
-const BARS_PER_DAY = 288
-const TRADING_DAYS = 320
-const SEED = 2_718
-const TARGET_LAST_PRICE = 2650.45
-/** Maximum bars handed to the UI per timeframe (includes indicator warm-up). */
-const MAX_BARS = 1500
-
-/** Fixed end of the simulated dataset. Nothing in the app advances this clock. */
-export const SNAPSHOT_TIME = Date.UTC(2025, 0, 16, 17, 30) / 1000
+import { getMarketDataset, hasMarketDataset, type MarketDataset } from './market-dataset'
 
 export const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
   '5m': 300, '15m': 900, '1h': 3600, '4h': 14_400, '1D': 86_400,
@@ -34,141 +19,84 @@ export const TIMEFRAME_SECONDS: Record<Timeframe, number> = {
 
 const round2 = (value: number) => Math.round(value * 100) / 100
 
-/** Relative activity by UTC hour: quiet Asian hours, active London/New York overlap. */
-function sessionActivity(hour: number): number {
-  if (hour < 7) return 0.6
-  if (hour < 12) return 1
-  if (hour < 16) return 1.45
-  if (hour < 21) return 1
-  return 0.5
+type Snapshot = TimeframeSnapshot & { atrAverage: number }
+
+/** Per-dataset memoisation: every cache is dropped as soon as a new dataset is loaded. */
+let cachedFor: MarketDataset | null = null
+let snapshotCache = new Map<Timeframe, Snapshot>()
+let structureCache = new Map<Timeframe, MarketStructure>()
+
+function dataset(): MarketDataset {
+  const current = getMarketDataset()
+  if (current !== cachedFor) {
+    cachedFor = current
+    snapshotCache = new Map()
+    structureCache = new Map()
+  }
+  return current
 }
 
-function generateBaseSeries(): Candle[] {
-  const times: number[] = []
-  const total = TRADING_DAYS * BARS_PER_DAY
-  for (let t = SNAPSHOT_TIME - BAR_SECONDS; times.length < total; t -= BAR_SECONDS) {
-    const weekday = new Date(t * 1000).getUTCDay()
-    if (weekday !== 0 && weekday !== 6) times.push(t)
+function lastValue(series: Series | null): number | null {
+  if (!series) return null
+  for (let i = series.length - 1; i >= 0; i--) {
+    if (series[i] !== null) return series[i]
   }
-  times.reverse()
-
-  const random = createRandom(SEED)
-  const raw: Candle[] = []
-  let price = 1
-  let logVolatility = 0
-  let drift = 0
-  let regimeBarsLeft = 0
-  let previousReturn = 0
-
-  for (const time of times) {
-    // Drift regimes last one to several days, producing trends and pullbacks.
-    if (regimeBarsLeft-- <= 0) {
-      regimeBarsLeft = BARS_PER_DAY * random.int(1, 6)
-      drift = (random.next() - 0.42) * 2.4e-5
-    }
-    // Volatility clusters: AR(1) process on log-volatility.
-    logVolatility = 0.985 * logVolatility + 0.06 * random.gauss()
-    const activity = sessionActivity(new Date(time * 1000).getUTCHours())
-    const sigma = 0.00042 * activity * Math.exp(logVolatility)
-    const shock = random.gauss()
-    const barReturn = drift + sigma * shock + 0.08 * previousReturn
-    previousReturn = barReturn
-
-    const open = price
-    const close = open * Math.exp(barReturn)
-    const high = Math.max(open, close) + Math.abs(random.gauss()) * sigma * 0.55 * open
-    const low = Math.min(open, close) - Math.abs(random.gauss()) * sigma * 0.55 * open
-    const volume = Math.round(900 * activity * Math.exp(logVolatility) * (0.6 + Math.abs(shock) * 0.7 + random.next() * 0.5))
-    raw.push({ time, open, high, low, close, volume })
-    price = close
-  }
-
-  // Scale the whole path so the final price lands on the illustrative target.
-  const scale = TARGET_LAST_PRICE / raw[raw.length - 1].close
-  return raw.map((c) => ({
-    time: c.time,
-    open: round2(c.open * scale),
-    high: round2(c.high * scale),
-    low: round2(c.low * scale),
-    close: round2(c.close * scale),
-    volume: c.volume,
-  }))
+  return null
 }
 
-function aggregate(base: Candle[], seconds: number): Candle[] {
-  const out: Candle[] = []
-  let current: Candle | null = null
-  for (const c of base) {
-    const bucket = Math.floor(c.time / seconds) * seconds
-    if (!current || current.time !== bucket) {
-      current = { ...c, time: bucket }
-      out.push(current)
-    } else {
-      current.high = Math.max(current.high, c.high)
-      current.low = Math.min(current.low, c.low)
-      current.close = c.close
-      current.volume += c.volume
-    }
-  }
-  return out
-}
-
-const seriesCache = new Map<Timeframe, Candle[]>()
-
-function getFullSeries(timeframe: Timeframe): Candle[] {
-  let series = seriesCache.get(timeframe)
-  if (!series) {
-    series = timeframe === '5m' ? generateBaseSeries() : aggregate(getFullSeries('5m'), TIMEFRAME_SECONDS[timeframe])
-    seriesCache.set(timeframe, series)
-  }
-  return series
-}
-
-const windowCache = new Map<Timeframe, Candle[]>()
-
-/** Candle history for a timeframe, oldest first. */
+/** Candle history for a timeframe, oldest first. The last candle may still be forming. */
 export function getCandles(timeframe: Timeframe): Candle[] {
-  let candles = windowCache.get(timeframe)
-  if (!candles) {
-    candles = getFullSeries(timeframe).slice(-MAX_BARS)
-    windowCache.set(timeframe, candles)
-  }
-  return candles
+  return dataset().timeframes[timeframe].candles
 }
 
-const snapshotCache = new Map<Timeframe, TimeframeSnapshot & { atrAverage: number }>()
+/** Backend-calculated indicator series aligned to `getCandles(timeframe)`. */
+export function getIndicatorSeries(timeframe: Timeframe): Record<IndicatorKey, Series | null> {
+  return dataset().timeframes[timeframe].series
+}
 
-/** Latest indicator values for a timeframe, calculated from its candle series. */
-export function getTimeframeSnapshot(timeframe: Timeframe): TimeframeSnapshot & { atrAverage: number } {
+/** Open time (unix seconds) of the newest candle in the dataset. */
+export function getDataAsOf(): number {
+  const candles = getCandles('5m')
+  return candles[candles.length - 1].time
+}
+
+/** Latest XAUUSD price, or null when no dataset is loaded (e.g. the backend is unreachable). */
+export function getReferencePrice(): number | null {
+  if (!hasMarketDataset()) return null
+  const candles = getCandles('5m')
+  return candles[candles.length - 1].close
+}
+
+/** Latest indicator values for a timeframe, taken from the backend series. */
+export function getTimeframeSnapshot(timeframe: Timeframe): Snapshot {
+  dataset()
   const cached = snapshotCache.get(timeframe)
   if (cached) return cached
 
   const candles = getCandles(timeframe)
-  const closes = candles.map((c) => c.close)
-  const close = closes[closes.length - 1]
-  const macdSeries = macd(closes)
-  const bands = bollinger(closes)
-  const atrSeries = atr(candles)
-  const recentAtr = atrSeries.slice(-100).filter((v): v is number => v !== null)
-  // VWAP is anchored to the current session, so it always comes from the 5m series.
-  const sessionVwap = lastValue(vwap(getCandles('5m'))) ?? close
+  const series = getIndicatorSeries(timeframe)
+  const close = candles[candles.length - 1].close
+  // Core indicators are guaranteed by the dataset loader's minimum-history check;
+  // `close` is only a type-level default for that invariant.
+  const core = (key: IndicatorKey) => lastValue(series[key]) ?? close
+  const atrValues = (series.atr14 ?? []).slice(-100).filter((v): v is number => v !== null)
 
-  const snapshot = {
+  const snapshot: Snapshot = {
     timeframe,
     close,
-    ema20: lastValue(ema(closes, 20)) ?? close,
-    ema50: lastValue(ema(closes, 50)) ?? close,
-    ema200: lastValue(ema(closes, 200)),
-    rsi: lastValue(rsi(closes)) ?? 50,
-    macd: lastValue(macdSeries.macd) ?? 0,
-    macdSignal: lastValue(macdSeries.signal) ?? 0,
-    macdHistogram: lastValue(macdSeries.histogram) ?? 0,
-    atr: lastValue(atrSeries) ?? 0,
-    atrAverage: recentAtr.reduce((sum, v) => sum + v, 0) / Math.max(recentAtr.length, 1),
-    bbUpper: lastValue(bands.upper) ?? close,
-    bbMiddle: lastValue(bands.middle) ?? close,
-    bbLower: lastValue(bands.lower) ?? close,
-    vwap: sessionVwap,
+    ema20: core('ema20'),
+    ema50: core('ema50'),
+    ema200: lastValue(series.ema200),
+    rsi: lastValue(series.rsi14) ?? 50,
+    macd: lastValue(series.macd) ?? 0,
+    macdSignal: lastValue(series.macdSignal) ?? 0,
+    macdHistogram: lastValue(series.macdHistogram) ?? 0,
+    atr: lastValue(series.atr14) ?? 0,
+    atrAverage: atrValues.reduce((sum, v) => sum + v, 0) / Math.max(atrValues.length, 1),
+    bbUpper: core('bbUpper'),
+    bbMiddle: core('bbMiddle'),
+    bbLower: core('bbLower'),
+    vwap: lastValue(series.vwap),
   }
   snapshotCache.set(timeframe, snapshot)
   return snapshot
@@ -181,16 +109,17 @@ function classifyVolatility(atrValue: number, atrAverage: number): Volatility {
   return 'Moderate'
 }
 
+/** Approximate session by UTC hour. */
 export function getSession(unixSeconds: number): Session {
   const date = new Date(unixSeconds * 1000)
   const weekday = date.getUTCDay()
   const hour = date.getUTCHours()
-  if (weekday === 0 || weekday === 6 || hour === 21) return 'Closed'
+  if (weekday === 6 || (weekday === 0 && hour < 22) || (weekday === 5 && hour >= 22) || hour === 21) return 'Closed'
   if (hour >= 12) return hour < 21 ? 'New York' : 'Asian'
   return hour >= 7 ? 'London' : 'Asian'
 }
 
-/** Rule-based read of one timeframe. Simulated — not a trading signal. */
+/** Rule-based read of one timeframe. Not a validated trading signal. */
 export function getTimeframeAnalysis(timeframe: Timeframe): TimeframeAnalysis {
   const s = getTimeframeSnapshot(timeframe)
   const trend: Direction =
@@ -232,37 +161,37 @@ export function getMarketVolatility(): Volatility {
   return classifyVolatility(hourly.atr, hourly.atrAverage)
 }
 
+/** Price and daily change come straight from the backend overview; nothing is estimated here. */
 export function getMarketOverview(): MarketOverview {
-  const daily = getCandles('1D')
-  const today = daily[daily.length - 1]
-  const previousClose = daily[daily.length - 2].close
-  const price = today.close
+  const { overview } = dataset()
+  const asOf = getDataAsOf()
   return {
-    symbol: 'XAUUSD',
-    name: 'Gold / US Dollar',
-    price,
-    change: round2(price - previousClose),
-    changePercent: ((price - previousClose) / previousClose) * 100,
-    dayOpen: today.open,
-    dayHigh: today.high,
-    dayLow: today.low,
-    previousClose,
+    symbol: overview.symbol,
+    name: overview.description,
+    price: overview.price ?? getTimeframeSnapshot('5m').close,
+    change: overview.change,
+    changePercent: overview.changePercent,
+    dayOpen: overview.dayOpen,
+    dayHigh: overview.dayHigh,
+    dayLow: overview.dayLow,
+    previousClose: overview.previousClose,
     trend: getMarketBias().bias,
     volatility: getMarketVolatility(),
-    session: getSession(SNAPSHOT_TIME - 1),
-    asOf: SNAPSHOT_TIME,
+    session: getSession(asOf),
+    asOf,
   }
 }
 
 export function getIndicatorReadings(timeframe: Timeframe): IndicatorReading[] {
   const s = getTimeframeSnapshot(timeframe)
+  const latest = dataset().timeframes[timeframe].latest
   const fmt = (v: number) => v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 
   const emaReading = (period: number, value: number | null): IndicatorReading => {
     if (value === null) {
       return {
         id: `ema${period}`, name: `EMA ${period}`, value: '—', status: 'neutral', statusLabel: 'Insufficient data',
-        interpretation: `The demo dataset has fewer than ${period} candles on this timeframe.`,
+        interpretation: latest.ema200.detail ?? `Fewer than ${period} candles are stored for this timeframe.`,
       }
     }
     const above = s.close >= value
@@ -271,16 +200,16 @@ export function getIndicatorReadings(timeframe: Timeframe): IndicatorReading[] {
       id: `ema${period}`, name: `EMA ${period}`, value: fmt(value),
       status: above ? 'bullish' : 'bearish',
       statusLabel: above ? `Price above EMA ${period}` : `Price below EMA ${period}`,
-      interpretation: `Demo price is ${distance}% ${above ? 'above' : 'below'} the ${period}-period average.`,
+      interpretation: `Price is ${distance}% ${above ? 'above' : 'below'} the ${period}-period average.`,
     }
   }
 
   const rsiStatus: Pick<IndicatorReading, 'status' | 'statusLabel' | 'interpretation'> =
-    s.rsi >= 70 ? { status: 'bearish', statusLabel: 'Overbought', interpretation: 'Demo value sits in the overbought zone; momentum is stretched.' }
-    : s.rsi <= 30 ? { status: 'bullish', statusLabel: 'Oversold', interpretation: 'Demo value sits in the oversold zone; selling is stretched.' }
-    : s.rsi > 55 ? { status: 'bullish', statusLabel: 'Bullish momentum', interpretation: 'Momentum leans positive without being overbought, based on the demo value.' }
-    : s.rsi < 45 ? { status: 'bearish', statusLabel: 'Bearish momentum', interpretation: 'Momentum leans negative without being oversold, based on the demo value.' }
-    : { status: 'neutral', statusLabel: 'Neutral', interpretation: 'Momentum is neither strongly overbought nor oversold based on the demo value.' }
+    s.rsi >= 70 ? { status: 'bearish', statusLabel: 'Overbought', interpretation: 'RSI sits in the overbought zone; momentum is stretched.' }
+    : s.rsi <= 30 ? { status: 'bullish', statusLabel: 'Oversold', interpretation: 'RSI sits in the oversold zone; selling is stretched.' }
+    : s.rsi > 55 ? { status: 'bullish', statusLabel: 'Bullish momentum', interpretation: 'Momentum leans positive without being overbought.' }
+    : s.rsi < 45 ? { status: 'bearish', statusLabel: 'Bearish momentum', interpretation: 'Momentum leans negative without being oversold.' }
+    : { status: 'neutral', statusLabel: 'Neutral', interpretation: 'Momentum is neither strongly overbought nor oversold.' }
 
   const volatility = classifyVolatility(s.atr, s.atrAverage)
   const bandWidth = s.bbUpper - s.bbLower
@@ -291,7 +220,18 @@ export function getIndicatorReadings(timeframe: Timeframe): IndicatorReading[] {
     : percentB > 0.8 ? { status: 'neutral', statusLabel: 'Near upper band' }
     : percentB < 0.2 ? { status: 'neutral', statusLabel: 'Near lower band' }
     : { status: 'neutral', statusLabel: 'Inside bands' }
-  const aboveVwap = s.close >= s.vwap
+
+  const vwapReading: IndicatorReading = s.vwap === null
+    ? {
+        id: 'vwap', name: 'VWAP (session)', value: '—', status: 'neutral', statusLabel: 'Unavailable',
+        interpretation: latest.vwap.detail ?? 'VWAP cannot be calculated for this data.',
+      }
+    : {
+        id: 'vwap', name: 'VWAP (session)', value: fmt(s.vwap),
+        status: s.close >= s.vwap ? 'bullish' : 'bearish',
+        statusLabel: s.close >= s.vwap ? 'Price above VWAP' : 'Price below VWAP',
+        interpretation: 'Volume-weighted average price, re-anchored at the start of each UTC day.',
+      }
 
   return [
     { id: 'rsi', name: 'RSI (14)', value: s.rsi.toFixed(1), ...rsiStatus },
@@ -312,19 +252,17 @@ export function getIndicatorReadings(timeframe: Timeframe): IndicatorReading[] {
       id: 'bb', name: 'Bollinger Bands (20, 2)', value: `${fmt(s.bbLower)} – ${fmt(s.bbUpper)}`, ...bandStatus,
       interpretation: `Price sits at ${(percentB * 100).toFixed(0)}% of the band range (0% = lower band, 100% = upper band).`,
     },
-    {
-      id: 'vwap', name: 'VWAP (session)', value: fmt(s.vwap),
-      status: aboveVwap ? 'bullish' : 'bearish',
-      statusLabel: aboveVwap ? 'Price above VWAP' : 'Price below VWAP',
-      interpretation: 'Session-anchored VWAP computed from simulated 5m volume.',
-    },
+    vwapReading,
   ]
 }
 
-const structureCache = new Map<Timeframe, MarketStructure>()
-
-/** Swing points, support/resistance zones and range status detected on the simulated candles. */
+/**
+ * Swing points, support/resistance zones and range status detected on the loaded candles
+ * with a fixed pivot rule (highest/lowest of 4 candles either side). Zones are clusters of
+ * actual swing prices — no level is invented.
+ */
 export function getMarketStructure(timeframe: Timeframe = '1h'): MarketStructure {
+  dataset()
   const cached = structureCache.get(timeframe)
   if (cached) return cached
 
@@ -393,7 +331,7 @@ export function getMarketStructure(timeframe: Timeframe = '1h'): MarketStructure
   return structure
 }
 
-/** XAUUSD plus static context rows. Only XAUUSD is backed by the simulated series. */
+/** XAUUSD from the loaded dataset, plus static placeholder rows for instruments that are not connected. */
 export function getWatchlist(): WatchlistItem[] {
   const overview = getMarketOverview()
   return [

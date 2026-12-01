@@ -2,8 +2,7 @@ import {
   ColorType, CrosshairMode, LineStyle,
   type CandlestickData, type ChartOptions, type DeepPartial, type HistogramData, type LineData, type UTCTimestamp,
 } from 'lightweight-charts'
-import { bollinger, ema, type Series } from '@/lib/indicators'
-import type { Candle, Theme } from '@/types'
+import type { Candle, Series, Theme } from '@/types'
 
 export interface ChartPalette {
   background: string
@@ -66,16 +65,20 @@ export function toCandleData(candles: Candle[]): CandlestickData[] {
 }
 
 export function toVolumeData(candles: Candle[], palette: ChartPalette): HistogramData[] {
-  return candles.map((c) => ({
-    time: asTime(c.time),
-    value: c.volume,
-    color: c.close >= c.open ? palette.volumeUp : palette.volumeDown,
-  }))
+  // Candles without volume are simply omitted; no bar is drawn for them.
+  const out: HistogramData[] = []
+  for (const c of candles) {
+    if (c.volume !== null) {
+      out.push({ time: asTime(c.time), value: c.volume, color: c.close >= c.open ? palette.volumeUp : palette.volumeDown })
+    }
+  }
+  return out
 }
 
 /** Converts an indicator series to line points, skipping warm-up positions. */
-export function toLineData(candles: Candle[], series: Series): LineData[] {
+export function toLineData(candles: Candle[], series: Series | null): LineData[] {
   const out: LineData[] = []
+  if (!series) return out
   for (let i = 0; i < candles.length; i++) {
     const value = series[i]
     if (value !== null) out.push({ time: asTime(candles[i].time), value })
@@ -83,18 +86,5 @@ export function toLineData(candles: Candle[], series: Series): LineData[] {
   return out
 }
 
+/** Chart overlay lines; each maps directly to a backend indicator series of the same name. */
 export type OverlayLineKey = 'ema20' | 'ema50' | 'ema200' | 'bbUpper' | 'bbMiddle' | 'bbLower'
-
-/** Calculates every chart overlay from the candle series. */
-export function buildOverlaySeries(candles: Candle[]): Record<OverlayLineKey, Series> {
-  const closes = candles.map((c) => c.close)
-  const bands = bollinger(closes, 20, 2)
-  return {
-    ema20: ema(closes, 20),
-    ema50: ema(closes, 50),
-    ema200: ema(closes, 200),
-    bbUpper: bands.upper,
-    bbMiddle: bands.middle,
-    bbLower: bands.lower,
-  }
-}

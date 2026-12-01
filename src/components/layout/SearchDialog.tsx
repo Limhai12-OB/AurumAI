@@ -12,7 +12,7 @@ interface SearchDialogProps {
 
 const OTHER_MARKETS = ['XAGUSD', 'EURUSD', 'DXY', 'BTCUSD']
 
-/** Quick navigation and market search. XAUUSD is the only market in Phase 1. */
+/** Quick navigation and market search. XAUUSD is the only supported market. */
 export function SearchDialog({ open, onOpenChange }: SearchDialogProps) {
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
@@ -96,7 +96,7 @@ export function SearchDialog({ open, onOpenChange }: SearchDialogProps) {
             <div key={symbol} className="flex items-center gap-3 px-2.5 py-2 opacity-60">
               <Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
               <span className="flex-1 text-[13px] text-foreground">{symbol}</span>
-              <span className="text-[11px] text-muted-foreground">Not available — XAUUSD only in Phase 1</span>
+              <span className="text-[11px] text-muted-foreground">Not available — XAUUSD only</span>
             </div>
           ))}
         </div>

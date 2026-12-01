@@ -1,7 +1,8 @@
 import { Panel } from '@/components/shared/Panel'
 import { ToneBadge } from '@/components/shared/ToneBadge'
 import { cn, formatPrice, formatSigned, formatUtcDateTime } from '@/lib/utils'
-import { getMarketStructure } from '@/services/mock-market-data'
+import { getMarketStructure } from '@/services/market-data'
+import { useMarketVersion, useSourceTag } from '@/store/market-store'
 import type { PriceZone, SwingPoint } from '@/types'
 
 function ZoneRow({ zone, label, price, kind }: { zone: PriceZone; label: string; price: number; kind: 'support' | 'resistance' }) {
@@ -37,12 +38,15 @@ function SwingList({ title, points, tone }: { title: string; points: SwingPoint[
 }
 
 export function MarketStructurePanel({ className }: { className?: string }) {
+  useMarketVersion()
+  const tag = useSourceTag()
   const s = getMarketStructure('1h')
   const breakoutTone = s.breakout.status === 'Breakout above' ? 'bullish' : s.breakout.status === 'Breakdown below' ? 'bearish' : 'neutral'
 
   return (
     <Panel
       title="Market Structure"
+      tag={`${tag} · pivot rule`}
       className={className}
       bodyClassName="flex flex-col gap-3.5"
       actions={<span className="num text-[11px] text-muted-foreground">{s.timeframe}</span>}
@@ -72,7 +76,7 @@ export function MarketStructurePanel({ className }: { className?: string }) {
           <li className="flex items-center gap-3 border-y border-l-2 border-l-foreground bg-accent px-3 py-1.5">
             <span className="w-6 text-[11px] text-muted-foreground">Now</span>
             <span className="num flex-1 text-xs font-medium text-foreground">{formatPrice(s.price)}</span>
-            <span className="text-[11px] text-muted-foreground">demo price</span>
+            <span className="text-[11px] text-muted-foreground">latest price</span>
           </li>
           {s.support.map((zone, i) => (
             <ZoneRow key={zone.low} zone={zone} label={`S${i + 1}`} price={s.price} kind="support" />

@@ -116,7 +116,7 @@ export default function BacktestingPage() {
             {status === 'running' ? 'Running simulation…' : 'Run Backtest'}
           </Button>
           <p className="text-[11px] leading-4 text-muted-foreground">
-            Phase 1 has no backtesting engine. Results are generated from a seeded random process and are identical for identical inputs.
+            There is no backtesting engine yet. Results are generated from a seeded random process, do not use the market data, and are identical for identical inputs.
           </p>
         </form>
       </Panel>

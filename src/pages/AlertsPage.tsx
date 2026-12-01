@@ -11,7 +11,8 @@ import { Switch } from '@/components/ui/switch'
 import { AlertFormDialog } from '@/features/alerts/AlertFormDialog'
 import { describeAlertCondition } from '@/features/alerts/alert-utils'
 import { cn, formatLocalDateTime } from '@/lib/utils'
-import { getMarketOverview } from '@/services/mock-market-data'
+import { getReferencePrice } from '@/services/market-data'
+import { useMarketVersion } from '@/store/market-store'
 import { useAlertStore } from '@/store/alert-store'
 import type { Alert, AlertStatus } from '@/types'
 
@@ -28,7 +29,8 @@ export default function AlertsPage() {
   const [editing, setEditing] = useState<Alert | null>(null)
   const [deleting, setDeleting] = useState<Alert | null>(null)
 
-  const referencePrice = getMarketOverview().price
+  useMarketVersion()
+  const referencePrice = getReferencePrice()
   const sorted = [...alerts].sort((a, b) => b.createdAt - a.createdAt)
   const filtered = sorted.filter((a) => statusFilter === 'all' || a.status === statusFilter)
   const count = (status: AlertStatus) => alerts.filter((a) => a.status === status).length
@@ -44,7 +46,7 @@ export default function AlertsPage() {
         <StatCard label="Total alerts" value={alerts.length} />
         <StatCard label="Active" value={count('active')} tone="bullish" />
         <StatCard label="Paused" value={count('paused')} />
-        <StatCard label="Triggered" value={count('triggered')} hint="Sample state only — nothing is monitored" />
+        <StatCard label="Triggered" value={count('triggered')} hint="Sample state only — alerts are not evaluated" />
       </div>
 
       <Panel

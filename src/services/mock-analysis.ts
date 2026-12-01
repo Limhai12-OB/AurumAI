@@ -1,14 +1,15 @@
 /**
- * Simulated analysis content: the market analysis summary, "AI" analysis text,
- * trade scenarios and market context. All text is assembled from templates and
- * rule-based reads of the mock dataset — no AI model or API is involved.
+ * Demo analysis content: the market analysis summary, "AI" analysis text, trade
+ * scenarios and market context. All text is assembled from templates and simple
+ * rule-based reads of the loaded candles — no AI model or API is involved, and
+ * none of it has been validated, whether the candles are real or simulated.
  */
 import { delay, formatPrice } from '@/lib/utils'
 import type { AiAnalysis, Direction, MarketAnalysis, MarketContext, Signal, Timeframe, TradeScenario } from '@/types'
 import {
-  getMarketBias, getMarketStructure, getMarketVolatility, getSession, getTimeframeAnalysis, getTimeframeSnapshot,
-  SNAPSHOT_TIME,
-} from './mock-market-data'
+  getDataAsOf, getMarketBias, getMarketStructure, getMarketVolatility, getSession, getTimeframeAnalysis,
+  getTimeframeSnapshot,
+} from './market-data'
 import { getCurrentPrediction } from './mock-predictions'
 
 const round2 = (value: number) => Math.round(value * 100) / 100
@@ -41,11 +42,11 @@ export function getMarketAnalysis(): MarketAnalysis {
   const rsiTone: Direction = hourly.rsi > 55 ? 'bullish' : hourly.rsi < 45 ? 'bearish' : 'neutral'
 
   const explanation =
-    signal === 'BUY' ? 'Most timeframes in the simulated dataset lean bullish and momentum is not stretched, so the demo rules surface a BUY scenario for review.'
-    : signal === 'SELL' ? 'Most timeframes in the simulated dataset lean bearish and momentum is not stretched, so the demo rules surface a SELL scenario for review.'
+    signal === 'BUY' ? 'Most timeframes lean bullish and momentum is not stretched, so the demo rules surface a BUY scenario for review.'
+    : signal === 'SELL' ? 'Most timeframes lean bearish and momentum is not stretched, so the demo rules surface a SELL scenario for review.'
     : bias === 'bullish' ? 'Although some indicators currently support a bullish scenario, the system is waiting for additional confirmation before presenting a potential trade scenario.'
     : bias === 'bearish' ? 'Although some indicators currently support a bearish scenario, the system is waiting for additional confirmation before presenting a potential trade scenario.'
-    : 'Timeframes disagree and no directional edge is visible in the simulated dataset, so the system is waiting for a clearer picture.'
+    : 'Timeframes disagree and the demo rules see no directional edge, so the system is waiting for a clearer picture.'
 
   return {
     bias,
@@ -61,7 +62,7 @@ export function getMarketAnalysis(): MarketAnalysis {
     ],
     volatility,
     agreement: { aligned, total },
-    asOf: SNAPSHOT_TIME,
+    asOf: getDataAsOf(),
   }
 }
 
@@ -99,7 +100,7 @@ export function getTradeScenarios(preferredRiskReward: number): TradeScenario[] 
       rationale: 'Pullback entry toward the 1h average range with targets scaled from the stop distance.',
       levels: buy,
       triggers: null,
-      validity: 'Next 12 × 1h candles (simulated)',
+      validity: 'Next 12 × 1h candles (illustrative)',
       invalidation: [
         `1h close below ${formatPrice(buy.stopLoss)}`,
         'EMA 20 crosses below EMA 50 on 1h',
@@ -113,7 +114,7 @@ export function getTradeScenarios(preferredRiskReward: number): TradeScenario[] 
       rationale: 'Entry on a bounce toward the 1h average range with targets scaled from the stop distance.',
       levels: sell,
       triggers: null,
-      validity: 'Next 12 × 1h candles (simulated)',
+      validity: 'Next 12 × 1h candles (illustrative)',
       invalidation: [
         `1h close above ${formatPrice(sell.stopLoss)}`,
         'EMA 20 crosses above EMA 50 on 1h',
@@ -150,8 +151,10 @@ function buildAnalysis(timeframe: Timeframe): Omit<AiAnalysis, 'id' | 'generated
     { bullish: s.close >= s.ema50, text: `Price (${formatPrice(s.close)}) is ${s.close >= s.ema50 ? 'above' : 'below'} EMA 50 (${formatPrice(s.ema50)}).` },
     { bullish: s.ema20 >= s.ema50, text: `EMA 20 is ${s.ema20 >= s.ema50 ? 'above' : 'below'} EMA 50, a ${s.ema20 >= s.ema50 ? 'positive' : 'negative'} short-term slope.` },
     { bullish: s.macdHistogram > 0, text: `MACD histogram is ${s.macdHistogram > 0 ? 'positive' : 'negative'} (${s.macdHistogram.toFixed(2)}).` },
-    { bullish: s.close >= s.vwap, text: `Price is ${s.close >= s.vwap ? 'above' : 'below'} session VWAP (${formatPrice(s.vwap)}).` },
   ]
+  if (s.vwap !== null) {
+    checks.push({ bullish: s.close >= s.vwap, text: `Price is ${s.close >= s.vwap ? 'above' : 'below'} session VWAP (${formatPrice(s.vwap)}).` })
+  }
   if (s.ema200 !== null) {
     checks.push({ bullish: s.close >= s.ema200, text: `Price is ${s.close >= s.ema200 ? 'above' : 'below'} EMA 200 (${formatPrice(s.ema200)}).` })
   }
@@ -187,7 +190,7 @@ function buildAnalysis(timeframe: Timeframe): Omit<AiAnalysis, 'id' | 'generated
     timeframe,
     bias: read.bias,
     summary:
-      `On the simulated ${timeframe} series the rule set reads ${read.bias} with ${read.momentum} momentum ` +
+      `On the loaded ${timeframe} candles the rule set reads ${read.bias} with ${read.momentum} momentum ` +
       `(${bullishPoints.length} bullish vs ${bearishPoints.length} bearish checks). ` +
       `The demo model's illustrative lean is ${prediction.direction} at ${leading}% over the ${prediction.horizon.toLowerCase()}.`,
     supporting: bearishBias ? bearishPoints : bullishPoints,
@@ -195,10 +198,10 @@ function buildAnalysis(timeframe: Timeframe): Omit<AiAnalysis, 'id' | 'generated
     risks: [
       `Volatility is ${volatility.toLowerCase()} — ATR (14) on ${timeframe} is ${formatPrice(s.atr)}, so stops inside that distance are exposed to noise.`,
       'A high-impact USD release (see demo market context) could override technical conditions.',
-      'This output is template-based on mock data and has not been validated against any real market.',
+      'This output is template-based and rule-driven. It has not been backtested or validated, regardless of the data source.',
     ],
     invalidation,
-    dataAsOf: SNAPSHOT_TIME,
+    dataAsOf: getDataAsOf(),
   }
 }
 
@@ -215,11 +218,11 @@ export async function generateMockAnalysis(timeframe: Timeframe): Promise<AiAnal
 
 /** Static demo context. Events are placeholders with relative offsets, not a real calendar. */
 export function getMarketContext(): MarketContext {
-  const session = getSession(SNAPSHOT_TIME - 1)
+  const session = getSession(getDataAsOf())
   const volatility = getMarketVolatility()
   return {
     session,
-    sessionNote: session === 'Closed' ? 'Market closed in the demo snapshot.' : `${session} session at the demo snapshot time.`,
+    sessionNote: session === 'Closed' ? 'Market closed at the latest candle.' : `${session} session at the latest candle (approximate, by UTC hour).`,
     volatility,
     volatilityNote: 'Classified from 1h ATR (14) versus its recent average.',
     usdContext: { label: 'USD slightly softer', tone: 'bullish', note: 'Demo DXY is down 0.18% on the session — typically a mild tailwind for gold.' },

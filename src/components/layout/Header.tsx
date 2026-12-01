@@ -2,11 +2,12 @@ import { Menu, Search } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router'
 import { findNavItem } from '@/app/navigation'
-import { SimTag } from '@/components/shared/SimTag'
 import { Button } from '@/components/ui/button'
 import { toneOfNumber, toneText } from '@/lib/tone'
 import { cn, formatPercent, formatPrice } from '@/lib/utils'
-import { getMarketOverview } from '@/services/mock-market-data'
+import { getMarketOverview } from '@/services/market-data'
+import { useMarketStore } from '@/store/market-store'
+import { DataStatusBadge } from './DataStatusBadge'
 import { NotificationsMenu } from './NotificationsMenu'
 import { SearchDialog } from './SearchDialog'
 import { UserMenu } from './UserMenu'
@@ -15,7 +16,9 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
   const { pathname } = useLocation()
   const [searchOpen, setSearchOpen] = useState(false)
   const page = findNavItem(pathname)
-  const overview = getMarketOverview()
+  // Subscribing to the version re-renders the header when a new dataset arrives.
+  const hasData = useMarketStore((s) => s.version > 0)
+  const overview = hasData ? getMarketOverview() : null
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -35,11 +38,19 @@ export function Header({ onOpenMobileNav }: { onOpenMobileNav: () => void }) {
       </Button>
       <h1 className="truncate text-[15px] font-semibold tracking-tight">{page?.label ?? 'Not found'}</h1>
 
-      <div className="hidden items-center gap-2.5 border-l pl-3 md:flex">
-        <span className="num text-xs font-semibold text-primary">{overview.symbol}</span>
-        <span className="num text-xs text-foreground">{formatPrice(overview.price)}</span>
-        <span className={cn('num text-xs', toneText[toneOfNumber(overview.change)])}>{formatPercent(overview.changePercent)}</span>
-        <SimTag />
+      <div className="flex min-w-0 items-center gap-2.5 border-l pl-3">
+        <span className="num hidden text-xs font-semibold text-primary md:block">XAUUSD</span>
+        {overview && (
+          <>
+            <span className="num hidden text-xs text-foreground md:block">{formatPrice(overview.price)}</span>
+            {overview.changePercent !== null && (
+              <span className={cn('num hidden text-xs md:block', toneText[toneOfNumber(overview.changePercent)])}>
+                {formatPercent(overview.changePercent)}
+              </span>
+            )}
+          </>
+        )}
+        <DataStatusBadge />
       </div>
 
       <div className="ml-auto flex items-center gap-1.5">

@@ -30,7 +30,7 @@ export function NotificationsMenu() {
         <DropdownMenuSeparator />
         {triggered.length === 0 ? (
           <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-            No triggered alerts. Nothing monitors the market in Phase 1.
+            No triggered alerts. Alerts are not evaluated against market data yet.
           </p>
         ) : (
           triggered.map((alert) => (

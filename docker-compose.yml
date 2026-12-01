@@ -1,0 +1,42 @@
+# Local development stack for AurumAI.
+#
+#   docker compose up -d postgres            # database only (run backend + frontend on the host)
+#   docker compose up -d --build             # database + backend in containers
+#
+# The frontend runs on the host with `npm run dev` and proxies /api to the backend.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${DATABASE_NAME:-aurumai}
+      POSTGRES_USER: ${DATABASE_USERNAME:-aurumai}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-aurumai}
+    ports:
+      - "${DATABASE_PORT:-5432}:5432"
+    volumes:
+      - aurumai-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USERNAME:-aurumai} -d ${DATABASE_NAME:-aurumai}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  backend:
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: jdbc:postgresql://postgres:5432/${DATABASE_NAME:-aurumai}
+      DATABASE_USERNAME: ${DATABASE_USERNAME:-aurumai}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:-aurumai}
+      MARKET_DATA_PROVIDER: ${MARKET_DATA_PROVIDER:-auto}
+      MARKET_DATA_API_KEY: ${MARKET_DATA_API_KEY:-}
+      MARKET_DATA_BASE_URL: ${MARKET_DATA_BASE_URL:-https://api.twelvedata.com}
+      MARKET_DATA_REFRESH_INTERVAL: ${MARKET_DATA_REFRESH_INTERVAL:-5m}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+    ports:
+      - "${SERVER_PORT:-8080}:8080"
+
+volumes:
+  aurumai-postgres:

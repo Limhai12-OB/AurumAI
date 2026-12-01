@@ -4,7 +4,7 @@ import { SimTag } from './SimTag'
 
 interface PanelProps {
   title: string
-  /** Label for the simulated-data tag; pass null for panels that hold only user data. */
+  /** Short provenance label shown next to the title, e.g. the data source or "Mock AI". */
   tag?: string | null
   actions?: ReactNode
   children: ReactNode
@@ -13,7 +13,7 @@ interface PanelProps {
 }
 
 /** Standard bordered panel with a compact header. */
-export function Panel({ title, tag = 'Simulated', actions, children, className, bodyClassName }: PanelProps) {
+export function Panel({ title, tag = null, actions, children, className, bodyClassName }: PanelProps) {
   return (
     <section className={cn('flex min-w-0 flex-col rounded-md border bg-card', className)}>
       <header className="flex min-h-10 items-center justify-between gap-3 border-b px-3.5 py-1.5">

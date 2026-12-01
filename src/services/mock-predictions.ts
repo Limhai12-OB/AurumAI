@@ -1,12 +1,16 @@
 /**
  * Simulated predictions. Probabilities come from a simple rule-based score on
- * the mock dataset (current prediction) or a seeded generator (history).
- * There is no trained model behind any of these numbers.
+ * the loaded candles (current prediction) or a seeded generator (history).
+ * There is no trained model behind any of these numbers, and feeding the rule
+ * real candles does not make its output a validated forecast.
  */
 import { createRandom } from '@/lib/prng'
 import type { Prediction, PredictionDirection, PredictionProbabilities, PredictionRecord, Timeframe } from '@/types'
 import { TIMEFRAMES } from '@/types'
-import { getTimeframeAnalysis, SNAPSHOT_TIME } from './mock-market-data'
+import { getDataAsOf, getTimeframeAnalysis } from './market-data'
+
+/** Fixed end of the seeded demo prediction log. It is unrelated to the market data on screen. */
+const DEMO_LOG_END = Date.UTC(2025, 0, 16, 17, 30) / 1000
 
 export const DEMO_MODEL_LABEL = 'Demo Model'
 export const DEMO_MODEL_VERSION = 'demo-0.2'
@@ -39,7 +43,7 @@ export function getCurrentPrediction(timeframe: Timeframe): Prediction {
     horizon: `Next ${HORIZON_CANDLES} candles`,
     model: DEMO_MODEL_LABEL,
     status: 'Simulation',
-    timestamp: SNAPSHOT_TIME,
+    timestamp: getDataAsOf(),
   }
 }
 
@@ -51,7 +55,7 @@ export function getPredictionHistory(): PredictionRecord[] {
   const random = createRandom(90_417)
   const directions: PredictionDirection[] = ['UP', 'DOWN', 'SIDEWAYS']
   const records: PredictionRecord[] = []
-  let timestamp = SNAPSHOT_TIME - 1800
+  let timestamp = DEMO_LOG_END - 1800
 
   for (let i = 0; i < 84; i++) {
     const direction = random.next() < 0.46 ? 'UP' : random.next() < 0.62 ? 'DOWN' : 'SIDEWAYS'

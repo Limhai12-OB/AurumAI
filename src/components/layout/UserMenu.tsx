@@ -52,7 +52,7 @@ export function UserMenu({ variant, collapsed = false }: { variant: 'row' | 'ava
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled>
-          <LogOut aria-hidden /> Sign out — no accounts in Phase 1
+          <LogOut aria-hidden /> Sign out — no accounts yet
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

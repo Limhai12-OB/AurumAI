@@ -2,6 +2,7 @@ import { Panel } from '@/components/shared/Panel'
 import { ToneBadge } from '@/components/shared/ToneBadge'
 import { cn } from '@/lib/utils'
 import { getMarketContext } from '@/services/mock-analysis'
+import { useMarketVersion } from '@/store/market-store'
 
 const impactStyle = {
   High: 'border-bear/30 bg-bear/10 text-bear',
@@ -10,6 +11,7 @@ const impactStyle = {
 }
 
 export function MarketContextPanel({ className }: { className?: string }) {
+  useMarketVersion()
   const context = getMarketContext()
   return (
     <Panel title="Market Activity" tag="Demo context" className={className} bodyClassName="flex flex-col gap-3.5">
@@ -28,7 +30,7 @@ export function MarketContextPanel({ className }: { className?: string }) {
 
       <div className="border-t pt-3">
         <div className="mb-1.5 flex items-center justify-between">
-          <span className="eyebrow">USD context</span>
+          <span className="eyebrow">USD context (placeholder)</span>
           <ToneBadge tone={context.usdContext.tone} label={context.usdContext.label} />
         </div>
         <p className="text-[11px] leading-4 text-muted-foreground">{context.usdContext.note}</p>
@@ -36,7 +38,7 @@ export function MarketContextPanel({ className }: { className?: string }) {
 
       <div className="border-t pt-3">
         <div className="mb-1.5 flex items-center justify-between">
-          <span className="eyebrow">Gold sentiment</span>
+          <span className="eyebrow">Gold sentiment (placeholder)</span>
           <span className="text-xs text-foreground">{context.sentiment.label}</span>
         </div>
         <div className="flex h-1.5 overflow-hidden rounded-full" role="img" aria-label={`${context.sentiment.bullishPercent} percent bullish`}>
@@ -65,7 +67,7 @@ export function MarketContextPanel({ className }: { className?: string }) {
           ))}
         </ul>
         <p className="mt-1.5 text-[11px] leading-4 text-muted-foreground">
-          Offsets are relative to the demo snapshot (T). These are not real scheduled releases.
+          Placeholder events with relative offsets (T = latest candle). These are not real scheduled releases.
         </p>
       </div>
     </Panel>

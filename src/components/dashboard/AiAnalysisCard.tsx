@@ -46,7 +46,7 @@ function AnalysisBody({ analysis }: { analysis: AiAnalysis }) {
       </div>
       <div className="num flex flex-wrap gap-x-4 gap-y-1 border-t pt-3 text-[11px] text-muted-foreground">
         <span>Generated {formatLocalDateTime(analysis.generatedAt)}</span>
-        <span>Dataset snapshot {formatUtcDateTime(analysis.dataAsOf)}</span>
+        <span>Latest candle {formatUtcDateTime(analysis.dataAsOf)}</span>
         <span className="font-sans">Template-based mock — no AI model was called</span>
       </div>
     </div>
@@ -101,7 +101,7 @@ export function AiAnalysisCard({ timeframe, showHistory = false, className }: Ai
         <EmptyState
           icon={Sparkles}
           title="No analysis generated yet"
-          description={`Generate a predefined mock analysis of the simulated ${timeframe} series. No AI service is connected in Phase 1.`}
+          description={`Generate a template-based mock analysis of the loaded ${timeframe} candles. No AI service is connected.`}
         />
       )}
 
