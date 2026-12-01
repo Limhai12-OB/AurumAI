@@ -17,6 +17,16 @@ public interface MlClient {
     /** Active model information exactly as the ML service reports it. */
     JsonNode model();
 
+    /** Strategies the backtest engine offers, with their parameters. */
+    JsonNode backtestStrategies();
+
+    /**
+     * Runs a backtest on stored candles.
+     *
+     * @throws MlRequestRejectedException when the engine refuses the request (bad parameters, not enough data)
+     */
+    JsonNode backtest(JsonNode request);
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     record Health(String status, String modelStatus, String activeModelVersion, String featureSchemaVersion,
             String featureSchemaStatus) {

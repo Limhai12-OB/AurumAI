@@ -13,6 +13,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app.artifacts.store import ModelStore
+from app.backtest.runner import BacktestError, BacktestRequest, run_backtest
+from app.backtest.strategies import STRATEGIES
 from app.config import BASE_TIMEFRAME, SYMBOL, Settings
 from app.data.loader import PostgresCandleSource
 from app.features.engineering import FEATURE_NAMES, FEATURE_SCHEMA_VERSION
@@ -51,7 +53,7 @@ def camelize(value, keep_keys: bool = False):
 
 
 _DATA_DICTS = {"per_class", "class_distribution", "actual_distribution", "predicted_distribution", "holdout_log_loss",
-               "library_versions", "hyperparameters"}
+               "library_versions", "hyperparameters", "parameters", "exit_reasons", "excluded_candles"}
 
 
 def create_app(settings: Settings | None = None, source=None) -> FastAPI:
@@ -59,7 +61,7 @@ def create_app(settings: Settings | None = None, source=None) -> FastAPI:
     store = ModelStore(settings.artifact_dir)
     source = source or PostgresCandleSource(settings.database_url)
     predictor = Predictor(settings, store, source)
-    app = FastAPI(title="AurumAI ML service", version="0.3.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="AurumAI ML service", version="0.4.0", docs_url=None, redoc_url=None)
 
     def active_metadata() -> dict | None:
         try:
@@ -99,6 +101,22 @@ def create_app(settings: Settings | None = None, source=None) -> FastAPI:
         except Exception:
             log.exception("Prediction failed")
             return JSONResponse(status_code=503, content={"message": "The prediction could not be computed "
+                                                                     "(market data store or model artifact unavailable)."})
+
+    @app.get("/api/v1/ml/backtest/strategies")
+    def backtest_strategies():
+        return camelize({"strategies": [strategy.public() for strategy in STRATEGIES.values()]})
+
+    @app.post("/api/v1/ml/backtest")
+    def backtest(request: BacktestRequest):
+        """Read-only simulation on stored candles. Bounded by the candle limit in the runner."""
+        try:
+            return camelize(run_backtest(request, source, store))
+        except BacktestError as error:
+            return JSONResponse(status_code=422, content={"message": str(error)})
+        except Exception:
+            log.exception("Backtest failed")
+            return JSONResponse(status_code=503, content={"message": "The backtest could not be run "
                                                                      "(market data store or model artifact unavailable)."})
 
     return app

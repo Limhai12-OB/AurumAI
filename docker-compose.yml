@@ -38,6 +38,7 @@ services:
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
       ML_SERVICE_URL: http://ml-service:8000
       ML_SERVICE_TIMEOUT: ${ML_SERVICE_TIMEOUT:-5s}
+      ML_BACKTEST_TIMEOUT: ${ML_BACKTEST_TIMEOUT:-60s}
       ML_AUTO_GENERATE: ${ML_AUTO_GENERATE:-true}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
     ports:

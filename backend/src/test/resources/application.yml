@@ -32,6 +32,7 @@ aurum:
   ml:
     base-url: http://ml.invalid
     timeout: 1s
+    backtest-timeout: 2s
     auto-generate: false
   admin:
     token: test-admin-token

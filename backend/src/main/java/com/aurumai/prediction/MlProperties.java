@@ -8,5 +8,6 @@ import org.springframework.validation.annotation.Validated;
 
 @Validated
 @ConfigurationProperties(prefix = "aurum.ml")
-public record MlProperties(@NotBlank String baseUrl, @NotNull Duration timeout, boolean autoGenerate) {
+public record MlProperties(@NotBlank String baseUrl, @NotNull Duration timeout, @NotNull Duration backtestTimeout,
+        boolean autoGenerate) {
 }

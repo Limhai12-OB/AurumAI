@@ -1,0 +1,125 @@
+# Backtesting (Phase 4)
+
+A candle-by-candle simulator that runs trading rules — or the prediction model's calls — on the
+candles stored in PostgreSQL, with trading costs. It replaces the Phase 1 mock, which generated
+results from a random process.
+
+It is research tooling. It does not place orders, and a backtest result is not a forecast.
+
+> **Current state of the data.** Only the simulated demo dataset is stored, so every backtest run
+> so far is on demo data and is labelled that way. Results on it say nothing about real XAUUSD.
+
+## Where it lives
+
+```
+React Backtesting page ──► Spring /api/v1/backtests ──► ml-service /api/v1/ml/backtest
+                               │ validates, stores run        │ loads candles, simulates
+                               ▼                              ▼
+                        backtest_run table            app/backtest/{strategies,engine,runner}.py
+```
+
+The engine sits in the Python service because the model strategy needs the same feature code and
+model artifacts as inference. The backend validates the request, allows one simulation at a time,
+passes the active data source, and stores every run with its request and full result.
+
+## Execution rules
+
+All of these are fixed assumptions, stated with every result:
+
+| Rule | Detail |
+|---|---|
+| Timing | A signal from the close of candle *i* is executed at the **open of candle *i+1***. |
+| Positions | One at a time. An opposite signal closes the position at that open and reverses. |
+| Stop / target | Stop = `stopAtrMultiple` × ATR(14) of the signal candle; target = `rewardRisk` × the stop distance; both from the entry fill. |
+| Same-candle ambiguity | If a candle touches both stop and target, the **stop is assumed first**. |
+| Gaps | A candle that opens beyond the stop exits at that worse open. A target is filled at the target price, never better. |
+| Costs | Candle prices are treated as mid. Every fill pays half the spread plus slippage; commission per lot per side is optional. Defaults: spread $0.30, slippage $0.05. |
+| Sizing | Risk % of current equity ÷ (stop distance × 100 oz). Fractional lots. |
+| Time stop | Optional `maxHoldingCandles`; exits at that candle's close. |
+| End of data | An open position is closed at the last close and flagged. |
+| Drawdown | Measured on equity marked to market at every candle close, not only at trade exits. |
+
+Not modelled: margin and leverage limits, financing/swap, variable spreads, partial fills,
+liquidity. Results are therefore an optimistic bound.
+
+## Strategies
+
+| Id | Signal | Parameters |
+|---|---|---|
+| `ema_cross` | Long when the fast EMA crosses above the slow EMA, short on the reverse | fast 20, slow 50 |
+| `rsi_reversion` | Long when RSI crosses back above oversold, short when it crosses back below overbought | period 14, 30 / 70 |
+| `bb_breakout` | Long when the close crosses above the upper Bollinger band, short below the lower | period 20, deviation 2 |
+| `model` | The prediction model's UP / DOWN calls at or above a probability threshold, 15m only | threshold 0.45 |
+
+Rule strategies run on any stored timeframe. Tests confirm that altering later candles does not
+change earlier signals.
+
+### Model backtests are out-of-sample only
+
+The `model` strategy uses a saved model version (the active one by default) and trades only on
+dates **after the start of that model's test split** — dates it never saw in training, validation
+or calibration. A requested range that begins earlier is moved forward, with a warning; a range
+entirely inside the training period is refused. Positions close at the stop, the target or the
+model's forecast horizon (12 candles). The model must have been trained on the data source the
+backtest uses.
+
+This backtest uses the raw UP/DOWN calls and deliberately ignores the live decision gates
+(verdict, calibration quality, demo flag), because its purpose is to measure what acting on those
+calls would have done.
+
+## API
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/backtests/strategies` | Strategies and their parameters (from the engine) |
+| `POST /api/v1/backtests` | Run and store a backtest |
+| `GET /api/v1/backtests?limit=20` | Recent runs for the active data source |
+| `GET /api/v1/backtests/{id}` | A stored run, exactly as reported |
+
+Request fields: `strategyId`, `timeframe`, `from`, `to` (required); `startingBalance`,
+`riskPercent`, `stopAtrMultiple`, `rewardRisk`, `spread`, `slippage`, `commissionPerLot`,
+`direction` (`both` / `long` / `short`), `maxHoldingCandles`, `parameters`, `modelVersion`
+(optional, engine defaults apply).
+
+Responses: `400` invalid request, `409` another backtest is running, `422` the engine refused it
+(unknown parameter, fewer than 200 candles in range, in-sample model range), `503` engine
+unavailable. Nothing is stored unless the engine returned a result.
+
+The result contains the strategy and execution settings actually used, the data it ran on
+(source, actual range, candle count), metrics, an equity curve (up to 400 points), up to 1000
+trades, warnings and the assumptions above. Ratios that are undefined (for example profit factor
+with no losing trades) are `null`, not zero.
+
+## What the demo runs showed
+
+On the simulated data (not evidence about gold):
+
+- Rule strategies behave as expected on a mostly random series: results swing either side of zero
+  and costs take a visible share. For example EMA crossover on 1h over Jul 2024 – Jan 2025 returned
+  +1.8% from 48 trades, with $195 of costs against $376 gross.
+- **The demo model's calls lost money out-of-sample**: −17.8% over 121 trades (Nov 2024 – Jan 2025),
+  31% win rate, profit factor 0.77. Its classification edge came from telling quiet periods from
+  active ones, which does not translate into direction — so trading its UP/DOWN calls just paid
+  costs. Beating a classification baseline is not the same as being profitable.
+
+## Target sensitivity analysis
+
+`python -m app.cli sensitivity` reruns walk-forward for a grid of horizons (4, 8, 12, 24 candles)
+and ATR multiples (0.2, 0.3, 0.5), for all three models, and writes
+`artifacts/reports/sensitivity-<time>/sensitivity.md`. It uses only the development rows, so it
+cannot be used to tune against the test set; it shows whether a result hinges on one particular
+target definition.
+
+On the demo data, balanced accuracy stayed between 0.375 and 0.406 across all twelve settings
+(chance 0.333), with Logistic Regression and XGBoost within noise of each other — the same
+modest, simulator-driven signal regardless of horizon or threshold.
+
+## Tests
+
+- Engine (`ml-service/tests/test_backtest.py`): next-open execution, stop-first rule, gap exits,
+  short/long symmetry, exact cost and sizing arithmetic, reversal and direction filter, time stop,
+  statistics on known trades, out-of-sample enforcement for the model strategy, the HTTP API, and
+  the sensitivity grid.
+- Backend (`BacktestApiTest`, `HttpMlClientTest`): request validation, what is sent to the engine,
+  storage and reopening of runs, and that refusals and outages store nothing.
+- Frontend (`backtest-api.test.ts`): request building and form validation.

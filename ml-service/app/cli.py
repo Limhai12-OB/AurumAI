@@ -7,6 +7,7 @@
     python -m app.cli promote <model_version>     # make a version serve predictions (explicit)
     python -m app.cli deactivate                  # serve no model
     python -m app.cli predict                     # one prediction from the active model
+    python -m app.cli sensitivity [--source DEMO] # walk-forward across horizons and thresholds
 """
 from __future__ import annotations
 
@@ -118,7 +119,7 @@ def _evaluate(settings: Settings, store: ModelStore, source, version: str) -> in
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("assess", "train"):
+    for name in ("assess", "train", "sensitivity"):
         p = sub.add_parser(name)
         p.add_argument("--source", help="TWELVE_DATA, DEMO or auto (default: ML_DATA_SOURCE)")
     sub.add_parser("models")
@@ -136,6 +137,21 @@ def main(argv: list[str] | None = None) -> int:
             return _assess(settings, config, source, args.source)
         if args.command == "train":
             return _train(settings, config, source, args.source)
+        if args.command == "sensitivity":
+            from datetime import datetime, timezone
+
+            from app.evaluation import sensitivity
+
+            try:
+                report = sensitivity.run_sensitivity(config, source, args.source or settings.data_source)
+            except InsufficientDataError as error:
+                print(f"Sensitivity analysis refused: {error}", file=sys.stderr)
+                return 2
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+            directory = sensitivity.write(report, settings.artifact_dir / "reports" / f"sensitivity-{stamp}")
+            print(sensitivity.render(report))
+            print("Report:", directory)
+            return 0
         if args.command == "models":
             return _models(store)
         if args.command == "evaluate":

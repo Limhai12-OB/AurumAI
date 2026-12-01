@@ -11,7 +11,7 @@ export const NAV_ITEMS: NavItem[] = [
   { path: '/', label: 'Dashboard', description: 'Market overview and chart', icon: LayoutDashboard },
   { path: '/analysis', label: 'Market Analysis', description: 'Indicators, structure and analysis', icon: CandlestickChart },
   { path: '/predictions', label: 'Predictions', description: 'Model predictions and evaluation', icon: Sparkles },
-  { path: '/backtesting', label: 'Backtesting', description: 'Simulated strategy runs', icon: FlaskConical },
+  { path: '/backtesting', label: 'Backtesting', description: 'Strategy and model backtests on stored candles', icon: FlaskConical },
   { path: '/journal', label: 'Trading Journal', description: 'Record and review trades', icon: BookOpenText },
   { path: '/alerts', label: 'Alerts', description: 'Price and indicator alerts', icon: Bell },
   { path: '/settings', label: 'Settings', description: 'Preferences and placeholders', icon: Settings },

@@ -73,4 +73,24 @@ class HttpMlClientTest {
         assertThatThrownBy(client::model).isInstanceOf(MlServiceException.class);
         assertThat(client.health().modelStatus()).isEqualTo("UNAVAILABLE");
     }
+
+    @Test
+    void backtestReturnsTheEngineResultAndClassifiesRefusals() throws Exception {
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        server.expect(requestTo("http://ml.test/api/v1/ml/backtest")).andExpect(method(HttpMethod.POST))
+                .andRespond(withSuccess("{\"metrics\":{\"tradeCount\":3}}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo("http://ml.test/api/v1/ml/backtest"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY)
+                        .contentType(MediaType.APPLICATION_JSON).body("{\"message\":\"Unknown strategy\"}"));
+        server.expect(requestTo("http://ml.test/api/v1/ml/backtest"))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators
+                        .withStatus(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE)
+                        .contentType(MediaType.APPLICATION_JSON).body("{\"message\":\"store down\"}"));
+        var request = mapper.readTree("{\"strategyId\":\"ema_cross\"}");
+
+        assertThat(client.backtest(request).at("/metrics/tradeCount").asInt()).isEqualTo(3);
+        assertThatThrownBy(() -> client.backtest(request)).isInstanceOf(MlRequestRejectedException.class).hasMessage("Unknown strategy");
+        assertThatThrownBy(() -> client.backtest(request)).isInstanceOf(MlServiceException.class).hasMessage("store down");
+    }
 }

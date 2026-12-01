@@ -320,9 +320,11 @@ npm test                                         # includes prediction-state pre
 ## Limitations
 
 - **No real-data model exists yet.** Everything measured so far is on simulated data.
-- Classification accuracy is not profitability: spreads, slippage, sizing and execution are not modelled.
+- Classification accuracy is not profitability. The backtester (docs/BACKTESTING.md) measures the model's
+  calls after costs; on demo data they lost money despite beating the classification baseline.
 - Overlapping labels reduce the effective sample size; confidence intervals are not reported.
-- One fixed configuration (12 candles, 0.3 × ATR); no sensitivity analysis or hyperparameter search.
+- The served model uses one configuration (12 candles, 0.3 × ATR). `python -m app.cli sensitivity` shows
+  how walk-forward results vary with it (see docs/BACKTESTING.md); there is no hyperparameter search.
 - Walk-forward probabilities are uncalibrated, so compare balanced accuracy there, not log loss.
 - Feature importance is model-level; there are no per-prediction explanations.
 - Inference recomputes features from the newest 1200 candles; values can differ from training-time

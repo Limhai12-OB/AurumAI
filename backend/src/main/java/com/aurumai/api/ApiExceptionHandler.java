@@ -53,7 +53,8 @@ public class ApiExceptionHandler {
                             .map(err -> "'" + r.getMethodParameter().getParameterName() + "' " + err.getDefaultMessage()))
                     .findFirst().orElse(message);
         } else if (e instanceof MethodArgumentNotValidException m && m.getBindingResult().getFieldError() != null) {
-            message = m.getBindingResult().getFieldError().getDefaultMessage();
+            var field = m.getBindingResult().getFieldError();
+            message = "'" + field.getField() + "' " + field.getDefaultMessage();
         } else if (e instanceof HttpMessageNotReadableException) {
             message = "Request body is not valid JSON.";
         }
@@ -73,6 +74,16 @@ public class ApiExceptionHandler {
     ResponseEntity<ApiError> database(Exception e, HttpServletRequest request) {
         log.error("Database failure while serving {}: {}", request.getRequestURI(), e.getMessage());
         return error(HttpStatus.SERVICE_UNAVAILABLE, "The market data store is unavailable.", request);
+    }
+
+    @ExceptionHandler(com.aurumai.prediction.MlRequestRejectedException.class)
+    ResponseEntity<ApiError> mlRejected(com.aurumai.prediction.MlRequestRejectedException e, HttpServletRequest request) {
+        return error(HttpStatus.UNPROCESSABLE_ENTITY, e.getMessage(), request);
+    }
+
+    @ExceptionHandler(com.aurumai.prediction.MlServiceException.class)
+    ResponseEntity<ApiError> mlUnavailable(com.aurumai.prediction.MlServiceException e, HttpServletRequest request) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage(), request);
     }
 
     @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)

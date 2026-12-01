@@ -6,17 +6,21 @@ Trading intelligence dashboard for **XAUUSD** (Gold / US Dollar).
 - **Phase 2** — market data infrastructure: a Spring Boot backend that collects XAUUSD candles
   from a provider, validates them, stores them in PostgreSQL and serves them to the dashboard,
   which no longer generates any prices itself.
-- **Phase 3 (this phase)** — a machine learning research pipeline: a Python service that builds
-  datasets from the stored candles, trains and evaluates models, and serves predictions through
-  the backend. Full documentation: **[docs/ML.md](docs/ML.md)**.
+- **Phase 3** — a machine learning research pipeline: a Python service that builds datasets from
+  the stored candles, trains and evaluates models, and serves predictions through the backend.
+  Documentation: **[docs/ML.md](docs/ML.md)**.
+- **Phase 4 (this phase)** — a real backtesting engine with trading costs, including
+  out-of-sample backtests of the model's calls, and a target sensitivity analysis.
+  Documentation: **[docs/BACKTESTING.md](docs/BACKTESTING.md)**.
 
 > **Data honesty.** Without a provider API key the backend runs in **demo mode** and serves a
 > simulated dataset that is labelled as such everywhere. Real-provider access has been
 > implemented and tested against recorded responses, but **has not been verified with a real
 > API key** (none was available). For the same reason **no model has been trained on real
 > XAUUSD data**: the ML pipeline has only been run on the demo dataset, and its output is
-> labelled *demo*. Trade scenarios, AI analysis and backtests are still unvalidated demos
-> regardless of the data source. Nothing here is financial advice.
+> labelled *demo*, and every backtest so far has run on demo data. Trade scenarios and the AI
+> analysis text are still unvalidated demos regardless of the data source. Nothing here is
+> financial advice.
 
 ## Quick start
 
@@ -84,6 +88,22 @@ collection keeps only ~1000 candles per timeframe; training needs the
 volatility cycle. That validates the pipeline and says nothing about gold. XGBoost did not
 clearly beat Logistic Regression.
 
+## Backtesting (Phase 4)
+
+Details: **[docs/BACKTESTING.md](docs/BACKTESTING.md)**.
+
+- Simulates EMA crossover, RSI mean reversion, Bollinger breakout or the model's UP/DOWN calls
+  candle by candle on stored data. Signals execute at the next candle's open; stops are assumed
+  to be hit before targets; every fill pays spread and slippage.
+- Model backtests run only on dates the model never saw (after its test split starts).
+- Every run is stored and can be reopened from the Backtesting page.
+- `python -m app.cli sensitivity` checks how walk-forward results depend on the target's horizon
+  and threshold, without touching the test set.
+
+**Result so far (demo data only):** the demo model's calls lost 17.8% out-of-sample after costs
+(121 trades, profit factor 0.77), even though the model beat its classification baseline. That
+is the point of this phase: classification skill and profitability are different things.
+
 ## Architecture
 
 ```
@@ -119,6 +139,7 @@ PostgreSQL ──(read-only)──► ml-service (Python: dataset, features, tra
 | `market` | Read services (candles, overview, status) and data-status derivation |
 | `api` | REST controller, DTOs, error handling |
 | `prediction` | ML service client, prediction storage, outcome tracking, predictions API |
+| `backtest` | Backtests API: validation, single-flight guard, stored runs |
 | `admin` | Token-guarded historical backfill endpoint |
 | `config` | Typed configuration, CORS, clock |
 
@@ -238,6 +259,7 @@ See `.env.example`.
 | `ADMIN_TOKEN` | – | Enables the admin backfill endpoint; empty disables it |
 | `ML_SERVICE_URL` | `http://localhost:8000` | Where the backend reaches the ML service |
 | `ML_SERVICE_TIMEOUT` | `5s` | Timeout for ML service calls |
+| `ML_BACKTEST_TIMEOUT` | `60s` | Timeout for a backtest run |
 | `ML_AUTO_GENERATE` | `true` | Predict automatically for each newly completed 15m candle |
 | `ML_DATABASE_URL` | local default | libpq URL the ML service reads candles from |
 | `ML_ARTIFACT_DIR` | `artifacts` | Models, dataset snapshots, reports |
@@ -272,7 +294,8 @@ REST API.
 - The market calendar (Fri 22:00 – Sun 22:00 UTC closed) is approximate and ignores holidays.
 - Polling only; no streaming, no tick data, no bid/ask.
 - No model has been trained on real XAUUSD data; see docs/ML.md for the ML limitations.
-- Alerts are not evaluated against market data; backtests do not use it.
+- Alerts are not evaluated against market data.
+- Backtests ignore margin, financing, variable spreads and liquidity; see docs/BACKTESTING.md.
 - The frontend loads 1000 candles per timeframe up front; there is no lazy history loading.
 - No authentication on the API or the ML service (local development only); the admin endpoint is
   protected only by a shared token.

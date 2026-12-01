@@ -42,6 +42,8 @@ aurum:
     # Python ML service. The frontend never calls it directly; the backend is the only client.
     base-url: ${ML_SERVICE_URL:http://localhost:8000}
     timeout: ${ML_SERVICE_TIMEOUT:5s}
+    # Backtests simulate tens of thousands of candles and get a longer limit.
+    backtest-timeout: ${ML_BACKTEST_TIMEOUT:60s}
     # Generate a prediction automatically when a new 15m candle has completed.
     auto-generate: ${ML_AUTO_GENERATE:true}
   admin:
