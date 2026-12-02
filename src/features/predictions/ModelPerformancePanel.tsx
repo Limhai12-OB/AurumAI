@@ -148,6 +148,35 @@ export function ModelPerformancePanel({ model, className }: { model: ModelInfo; 
       </div>
 
       <div className="px-3.5">
+        <div className="eyebrow mb-1.5">Uncertainty and stability</div>
+        {model.testConfidenceIntervals ? (
+          <p className="text-[11px] leading-4 text-muted-foreground">
+            {Math.round(model.testConfidenceIntervals.confidence * 100)}% block-bootstrap intervals on the test set (blocks of{' '}
+            {model.testConfidenceIntervals.blockRows} rows, because neighbouring rows share most of their outcome): balanced accuracy{' '}
+            <span className="num text-foreground">
+              {fixed(model.testConfidenceIntervals.intervals.balancedAccuracy.lower)} – {fixed(model.testConfidenceIntervals.intervals.balancedAccuracy.upper)}
+            </span>{' '}
+            (chance 0.333); log-loss improvement over the baseline{' '}
+            <span className="num text-foreground">
+              {fixed(model.testConfidenceIntervals.intervals.logLossImprovement.lower, 4)} to {fixed(model.testConfidenceIntervals.intervals.logLossImprovement.upper, 4)}
+            </span>
+            {model.testConfidenceIntervals.intervals.logLossImprovement.lower <= 0 && ' — this includes zero, so an improvement is not established'}.
+            {walkForward.stability && (
+              <> Above chance in {walkForward.stability.foldsAboveChance} of {walkForward.stability.folds} walk-forward folds.</>
+            )}
+            {walkForward.featureImportanceStability && (
+              <> Feature-importance ranking agreement between folds: {fixed(walkForward.featureImportanceStability.meanRankCorrelation, 2)} (1 = identical).</>
+            )}
+          </p>
+        ) : (
+          <p className="text-[11px] leading-4 text-muted-foreground">
+            This model was trained before uncertainty intervals were added to the evaluation. Its headline metrics are point
+            estimates only; retrain to see how much of the difference from the baseline is distinguishable from noise.
+          </p>
+        )}
+      </div>
+
+      <div className="px-3.5">
         <div className="eyebrow mb-1.5">Probability calibration</div>
         <p className="text-[11px] leading-4 text-muted-foreground">
           Method <span className="text-foreground">{model.calibration.method}</span>, fitted on the validation split only. Test log loss{' '}

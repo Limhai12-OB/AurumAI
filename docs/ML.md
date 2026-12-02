@@ -165,9 +165,34 @@ Metrics: accuracy, balanced accuracy, macro precision/recall/F1, per-class preci
 confusion matrix, log loss, multiclass Brier score, expected calibration error and the reliability
 table. With three classes, chance is 0.333 balanced accuracy and about 1.099 log loss.
 
-A model's **verdict** is `BEATS_BASELINE` only if its calibrated test log loss is below the majority
-baseline's, its test balanced accuracy exceeds 0.353, and its mean walk-forward balanced accuracy
-exceeds 0.353. Otherwise it is `NO_SKILL_DEMONSTRATED`.
+**Class order.** Internally classes are indexed DOWN = 0, SIDEWAYS = 1, UP = 2, and every metric is
+computed with that fixed label list, so a split or fold that lacks a class still yields a 3 × 3
+confusion matrix and a zero-support row rather than shifted columns. Models trained on rows that
+lack a class give that class probability 0; a training set with a single class yields a constant
+prediction instead of an error. Everything leaving the service is keyed by name (`up`, `down`,
+`sideways`), never by position.
+
+**Uncertainty.** Each label covers the next 12 candles, so neighbouring rows share most of their
+outcome and ordinary standard errors are far too small. Test metrics therefore carry 95% intervals
+from a **moving block bootstrap**: contiguous blocks of 60 rows (5 × the horizon) are resampled
+with replacement 1,000 times, seeded. The model and the baseline are resampled together, giving an
+interval for the *difference* in log loss. These intervals describe sampling noise within the one
+test period; they say nothing about a different market regime.
+
+**Stability.** The report also gives, per model: the metrics of every walk-forward fold, how many
+folds are above chance and how many beat the baseline's log loss, the worst fold, and how stable
+feature importance is across folds (mean rank correlation between folds, and how many of the top
+ten features are in every fold's top ten). A threshold table (0.35 – 0.60) shows how coverage and
+precision of directional calls change with the decision threshold; it is computed on validation
+rows not used for calibration, never on the test set.
+
+A model's **verdict** is `BEATS_BASELINE` only if all of these hold; otherwise it is
+`NO_SKILL_DEMONSTRATED`:
+
+- calibrated test log loss below the majority baseline's, **and** the 95% interval of that
+  improvement excludes zero;
+- test balanced accuracy above 0.353, **and** the lower end of its 95% interval above 0.333;
+- mean walk-forward balanced accuracy above 0.353.
 
 ## Probability calibration
 
@@ -197,36 +222,45 @@ these thresholds is claimed to be profitable. UP/DOWN are never translated into 
 
 ## Results on real data
 
-**Massive (Polygon.io) XAUUSD, run `20261202-011051`**, dataset `d43ed2acdfac`: 44,884 rows from
+**Massive (Polygon.io) XAUUSD, run `20261202-014431`**, dataset `37215f02a558`: 44,884 rows from
 2024-12-16 to 2026-12-01 (train 31,406 to 4 May 2026 · validation 6,721 · test 6,733 from 18 Aug 2026).
-Class balance 29% DOWN / 39% SIDEWAYS / 32% UP.
+Class balance 29% DOWN / 39% SIDEWAYS / 32% UP. Run on macOS arm64 (see [Reproducibility](#reproducibility)).
 
-| Model | Test balanced acc. | Test log loss | Test Brier | Walk-forward balanced acc. (mean ± sd) | Verdict |
+| Model | Test balanced acc. (95% interval) | Test log loss | Log-loss improvement over baseline (95% interval) | Walk-forward balanced acc. | Verdict |
 |---|---|---|---|---|---|
-| Majority baseline | 0.333 | 1.1038 | 0.6693 | 0.333 ± 0.000 | – |
-| Logistic Regression | 0.351 | 1.0763 | 0.6512 | 0.372 ± 0.007 | no skill demonstrated |
-| XGBoost | 0.388 | 1.0921 | 0.6514 | 0.373 ± 0.007 | beats baseline |
+| Majority baseline | 0.333 | 1.1038 | – | 0.333 ± 0.000 | – |
+| Logistic Regression | 0.351 (0.340 – 0.363) | 1.0764 | +0.027 (+0.016 to +0.039) | 0.372 ± 0.007 | no skill demonstrated |
+| XGBoost | 0.392 (0.370 – 0.412) | 1.1013 | +0.004 (−0.030 to +0.031) | 0.374 ± 0.005 | no skill demonstrated |
 
 How to read this:
 
-- **The edge is small and mostly not directional.** XGBoost is above chance in all five walk-forward
-  folds (0.366–0.384) and on the test set, but its strength is recognising SIDEWAYS (recall 0.70).
-  Directional recall is 0.25 for DOWN and 0.21 for UP, with precision 0.41 and 0.34. Its most
-  important features are hour of day and the session flags: it has learned when gold tends to move,
-  far more than which way.
-- **Logistic Regression fails the test-set bar** (0.351 against the required 0.353), although its
-  test log loss is the lowest. It is not promoted.
-- **Calibration** (isotonic for XGBoost) left test log loss essentially unchanged (1.0918 → 1.0921);
-  test ECE is 0.022 (acceptable).
-- **No directional call ever exceeds 50%** on the validation hold-out. At the default 0.45 threshold
-  only 2.7% of rows produce a call, with class precision 0.34.
-- This is one two-year sample from one provider, with overlapping labels. The out-of-sample backtest
-  in [BACKTESTING.md](BACKTESTING.md#results-on-real-data) shows why it is not evidence of profitability.
+- **Neither model passes.** XGBoost classifies better than chance — its interval for balanced
+  accuracy stays above 0.333, and it is above chance in all five walk-forward folds
+  (0.368 – 0.381) — but its probabilities are not reliably better than always quoting the class
+  frequencies: the log-loss improvement is indistinguishable from zero. Logistic Regression is the
+  reverse: its probabilities are measurably better than the baseline, but its balanced accuracy
+  (0.351) is under the 0.353 bar.
+- **An earlier run labelled XGBoost `BEATS_BASELINE`** on point estimates alone (log loss 1.0921
+  against 1.1038). The interval analysis added in the quality-assurance pass shows that margin was
+  inside the noise, and a change in the tenth decimal of the features moved the calibrated log loss
+  from 1.0921 to 1.1013. The verdict was not robust and has been corrected.
+- **What signal there is, is not directional.** XGBoost's recall is 0.72 for SIDEWAYS, 0.31 for
+  DOWN and 0.15 for UP. Its most important features in every fold are hour of day and the session
+  flags (rank correlation of importance between folds 0.85): it has learned when gold tends to
+  move, far more than which way.
+- **Calibration** (isotonic for XGBoost) improved Brier (0.661 → 0.651) and ECE (0.023 → 0.009) but
+  not log loss (1.0915 → 1.1013).
+- **Thresholds.** At 0.45 only 2.1% of hold-out rows produce a directional call, with precision
+  0.30; at 0.40, 10.5% with precision 0.38; at 0.35, 29% with precision 0.35.
+- This is one two-year sample from one provider. The out-of-sample backtest in
+  [BACKTESTING.md](BACKTESTING.md#results-on-real-data) shows the calls are not profitable.
 
-`xgb-20261202-011051` is the promoted model. Its calls failed the walk-forward backtest
-(−21.6% over 14 months, 1 of 8 blocks profitable), so its decision is always `WAIT`; it is served
-as a probability forecast for research only. Separately, the provider plan delivers data a day
-late, so every prediction is also marked stale.
+**Promoted model.** `xgb-20261202-014431` from this run was promoted manually, replacing
+`xgb-20261202-011051` (whose stored verdict was the superseded `BEATS_BASELINE`). It is served as a
+probability forecast for research only: its verdict is `NO_SKILL_DEMONSTRATED`, the model's calls
+failed the walk-forward backtest (−21.6% over 14 months, 1 of 8 blocks profitable), and the
+provider plan delivers data a day late, so its decision is always `WAIT` and every prediction is
+marked stale.
 
 ## Results on demo data
 
@@ -346,25 +380,63 @@ evaluable* rather than guessed. The history shows whether the predicted class oc
 classification hit rate, not a trade result. On the frozen demo dataset no future candles ever
 arrive, so demo outcomes stay pending.
 
+## Reproducibility
+
+- Seeds are fixed (`random_seed` 42) for models, calibration selection and the bootstrap.
+- A **dataset version** is a hash of the rows, labels and configuration. Feature values are rounded
+  to 10 decimals so the same candles give the same version on macOS and Linux (unrounded, the last
+  bits of `sin` and rolling statistics differ between platforms). Versions recorded before this
+  rounding was introduced (for example `d43ed2acdfac`) no longer match; `evaluate` reports that.
+- **Logistic Regression** reproduces across platforms to the reported precision.
+- **XGBoost does not reproduce bit-for-bit across platforms**, even single-threaded with identical
+  inputs and library versions: on the demo dataset the host (macOS arm64) gave test log loss 1.0785
+  and the Linux container 1.0793. Within one platform, results are repeatable. Train, evaluate and
+  serve a model in the same environment, and treat a verdict that flips between platforms as
+  marginal.
+- Library versions are pinned in `requirements.txt`. Model files are pickles tied to those
+  versions; a model that cannot be loaded is reported as unavailable, never guessed around.
+
+## Artifact safety
+
+A model is loaded only if its file can be read, it contains a model and a calibrator, and its
+metadata has every required field (version, type, data source, demo flag, dataset version, feature
+schema and names, configuration, calibration, verdict, metrics, split, target). Otherwise the
+service reports `MODEL_UNAVAILABLE`, `promote` refuses the version, and the backend shows the
+unavailable state. A model whose feature schema differs from the running code is reported as
+`INCOMPATIBLE` and is not used.
+
 ## Tests
 
 ```bash
-cd ml-service && .venv/bin/python -m pytest      # 53 tests, synthetic fixtures, no database needed
+cd ml-service && .venv/bin/python -m pytest      # 103 tests, synthetic fixtures, no database needed
 cd backend && ./mvnw test                        # includes ML client, predictions API, outcome evaluation
 npm test                                         # includes prediction-state presentation
 ```
 
+`tests/test_audit.py` holds the quality-assurance tests: missing and single-class training data,
+class-name mapping, purging across weekend gaps, scaler and calibrator fit scope, stale
+higher-timeframe context, training/inference feature equality, damaged artifacts, the block
+bootstrap, the interval-based verdict and the decision gate.
+
 ## Limitations
 
-- The real-data model rests on one two-year sample from one provider; its edge is small and mostly non-directional.
+- No model has demonstrated skill on real data (see above). The evidence rests on one two-year
+  sample from one provider.
 - Classification accuracy is not profitability. The backtester (docs/BACKTESTING.md) measures the model's
-  calls after costs; on demo data they lost money despite beating the classification baseline.
-- Overlapping labels reduce the effective sample size; confidence intervals are not reported.
+  calls after costs.
+- Bootstrap intervals cover sampling noise in one test period, not regime change. The block length
+  (5 × horizon) is a choice, not an estimate.
 - The served model uses one configuration (12 candles, 0.3 × ATR). `python -m app.cli sensitivity` shows
   how walk-forward results vary with it (see docs/BACKTESTING.md); there is no hyperparameter search.
 - Walk-forward probabilities are uncalibrated, so compare balanced accuracy there, not log loss.
 - Feature importance is model-level; there are no per-prediction explanations.
-- Inference recomputes features from the newest 1200 candles; values can differ from training-time
-  features in the last decimals because long EMAs start from a different seed.
+- Inference computes features with the same code as training, from the newest 3,000 / 1,000 / 800
+  candles (15m / 1h / 4h). Long moving averages retain a trace of where they started; with these
+  windows the difference from full-history values is below 1e-8 (tested). With fewer stored candles
+  than that the difference is larger, up to about 5e-5 at 1,200 candles.
+- Higher-timeframe context older than five days is treated as missing, so a decision is not made
+  on a stale 1h or 4h candle; such rows are excluded from training and give `INSUFFICIENT_DATA`
+  at inference.
+- XGBoost results vary slightly by platform (see Reproducibility).
 - Sessions ignore daylight saving; the market calendar ignores holidays.
 - The ML service has no authentication and is meant to be reachable only by the backend.

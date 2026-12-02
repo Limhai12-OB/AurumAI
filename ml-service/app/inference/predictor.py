@@ -10,9 +10,9 @@ from datetime import datetime, timezone
 import numpy as np
 import pandas as pd
 
-from app.artifacts.store import ModelStore
+from app.artifacts.store import IncompatibleArtifactError, ModelStore
 from app.backtest.walk_forward import latest_report
-from app.config import BASE_TIMEFRAME, CLASSES, DOWN, HIGHER_TIMEFRAMES, UP, PipelineConfig, Settings
+from app.config import BASE_TIMEFRAME, CLASSES, DOWN, HIGHER_TIMEFRAMES, SIDEWAYS, UP, PipelineConfig, Settings
 from app.data.loader import CandleSource
 from app.dataset.builder import feature_frame, prepare_candles
 from app.features import indicators as ind
@@ -20,8 +20,10 @@ from app.features.engineering import FEATURE_NAMES, FEATURE_SCHEMA_VERSION
 from app.labels.targets import threshold_return
 from app.models.factory import predict_proba
 
-#: Newest candles loaded per timeframe: enough for every warm-up (EMA 200 on 15m, EMA 50 on 4h).
-LOOKBACK = {"15m": 1200, "1h": 400, "4h": 300}
+#: Newest candles loaded per timeframe. Long EMAs keep a trace of where they were started, which
+#: fades by (1 − 2/(n+1)) per candle; these windows make that trace smaller than 1e-9 of the
+#: starting offset, so inference features equal training features to numerical precision.
+LOOKBACK = {"15m": 3000, "1h": 1000, "4h": 800}
 
 OK, DEMO, STALE_DATA = "OK", "DEMO", "STALE_DATA"
 INSUFFICIENT_DATA, MODEL_UNAVAILABLE = "INSUFFICIENT_DATA", "MODEL_UNAVAILABLE"
@@ -43,7 +45,11 @@ class Predictor:
         self.source = source
 
     def predict(self, requested_source: str | None = None, now: datetime | None = None) -> dict:
-        active = self.store.load_active()
+        try:
+            active = self.store.load_active()
+        except IncompatibleArtifactError as error:
+            # A damaged or incomplete artifact means "no usable model", never a guessed prediction.
+            return _unavailable(MODEL_UNAVAILABLE, f"The active model cannot be used: {error}")
         if active is None:
             return _unavailable(MODEL_UNAVAILABLE, "No model has been promoted. Train and promote a model first.")
         bundle, metadata = active
@@ -99,7 +105,7 @@ class Predictor:
             "prediction": CLASSES[top],
             "decision": decision, "decision_reasons": reasons,
             "decision_threshold": config.decision_threshold,
-            "probabilities": {"up": float(proba[UP]), "down": float(proba[DOWN]), "sideways": float(proba[1])},
+            "probabilities": {"up": float(proba[UP]), "down": float(proba[DOWN]), "sideways": float(proba[SIDEWAYS])},
             "reference_price": float(last["close"]),
             "target_threshold_return": threshold,
             "model_version": metadata["model_version"], "model_type": metadata["model_type"],

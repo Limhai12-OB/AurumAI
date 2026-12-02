@@ -4,8 +4,8 @@
   "version": "0.6.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "dev": "node init && vite",
+    "build": "node init && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "test": "vitest run"
@@ -17,6 +17,7 @@
     "cn": "^0.5.2",
     "lightweight-charts": "^5.3.0",
     "lucide-react": "^1.85.0",
+    "node-fetch": "^3.3.2",
     "radix-ui": "^1.8.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

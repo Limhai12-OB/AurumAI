@@ -44,6 +44,13 @@ services:
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
     ports:
       - "${SERVER_PORT:-8080}:8080"
+    healthcheck:
+      # The image has no curl; bash opens the port directly.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
 
   # Serves predictions from the promoted model. It never trains on startup, and it runs fine
   # with no model at all (predictions are then reported as "model unavailable").
@@ -61,7 +68,7 @@ services:
       ML_DECISION_THRESHOLD: ${ML_DECISION_THRESHOLD:-}
     volumes:
       # Model artifacts, dataset snapshots and evaluation reports (git-ignored).
-      - ./ml-service/artifacts:/artifacts
+      - ${ML_ARTIFACTS_PATH:-./ml-service/artifacts}:/artifacts
     ports:
       - "${ML_SERVICE_PORT:-8000}:8000"
     healthcheck:

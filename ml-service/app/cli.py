@@ -17,7 +17,7 @@ import argparse
 import json
 import sys
 
-from app.artifacts.store import ModelNotFoundError, ModelStore
+from app.artifacts.store import IncompatibleArtifactError, ModelNotFoundError, ModelStore
 from app.config import BASE_TIMEFRAME, HIGHER_TIMEFRAMES, PipelineConfig, Settings
 from app.data.loader import PostgresCandleSource, resolve_data_source
 from app.dataset.builder import InsufficientDataError, build_dataset, prepare_candles
@@ -195,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
 
             print(json.dumps(Predictor(settings, store, source).predict(), indent=2))
             return 0
-    except ModelNotFoundError as error:
+    except (ModelNotFoundError, IncompatibleArtifactError) as error:
         print(error, file=sys.stderr)
         return 2
     return 1

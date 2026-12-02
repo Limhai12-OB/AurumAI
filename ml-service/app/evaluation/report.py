@@ -103,6 +103,28 @@ def render_markdown(report: dict, model_metadata: dict) -> str:
         lines += ["", f"## {MODEL_LABELS[model_type]} — `{metadata['model_version']}`",
                   f"**Verdict: {metadata['evaluation_verdict']}**", ""]
         lines += [f"- {reason}" for reason in metadata["verdict_reasons"]]
+        ci = metadata["test_confidence_intervals"]
+        lines += ["", f"### Uncertainty (test, {ci['confidence']:.0%} {ci['method']}, blocks of {ci['block_rows']} rows, "
+                      f"{ci['resamples']} resamples)",
+                  "Rows overlap in time, so whole blocks are resampled; single-row resampling would understate the uncertainty.", "",
+                  "| Metric | Estimate | Lower | Upper |", "|---|---|---|---|"]
+        labels = {"accuracy": "Accuracy", "balanced_accuracy": "Balanced accuracy (chance 0.333)", "log_loss": "Log loss",
+                  "log_loss_improvement": "Log-loss improvement over baseline (> 0 is better)"}
+        lines += [f"| {labels[k]} | {_fmt(v['estimate'])} | {_fmt(v['lower'])} | {_fmt(v['upper'])} |" for k, v in ci["intervals"].items()]
+        stability = metadata["walk_forward"]["stability"]
+        lines += ["", "### Stability across walk-forward folds",
+                  f"- Above chance in {stability['folds_above_chance']} of {stability['folds']} folds; lower log loss than the "
+                  f"baseline in {stability['folds_with_lower_log_loss_than_baseline']} of {stability['folds']} (uncalibrated).",
+                  f"- Worst fold balanced accuracy {_fmt(stability['worst_fold_balanced_accuracy'], 3)}; range across folds "
+                  f"{_fmt(stability['balanced_accuracy_range'], 3)}."]
+        importance = metadata["walk_forward"]["feature_importance_stability"]
+        if importance:
+            lines += [f"- Feature-importance ranking: mean rank correlation between folds "
+                      f"{_fmt(importance['mean_rank_correlation'], 2)}; {importance['top_features_shared_by_all_folds']} of the top "
+                      f"{importance['top_features_considered']} features are in every fold's top {importance['top_features_considered']}.", "",
+                      "| Feature | Mean importance | Std across folds | Folds in top 10 |", "|---|---|---|---|"]
+            lines += [f"| {f['feature']} | {_fmt(f['mean_importance'])} | {_fmt(f['std_importance'])} | {f['folds_in_top']} of {importance['folds']} |"
+                      for f in importance["features"]]
         lines += ["", "### Per-class metrics (test)", _per_class_table(r["test"]),
                   "### Confusion matrix (test)", _confusion_table(r["test"]["confusion_matrix"]),
                   "### Calibration",

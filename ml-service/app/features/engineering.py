@@ -18,6 +18,10 @@ from app.config import HIGHER_TIMEFRAMES, TIMEFRAME_MINUTES
 from app.features import indicators as ind
 
 FEATURE_SCHEMA_VERSION = "v1"
+#: Decimal places kept in every feature value (far below any meaningful precision).
+FEATURE_DECIMALS = 10
+#: Oldest closed higher-timeframe candle that may still be used as context for a decision.
+MAX_HIGHER_TIMEFRAME_AGE = pd.Timedelta(days=5)
 
 
 @dataclass(frozen=True)
@@ -217,6 +221,12 @@ def align_higher_timeframe(decision_time: pd.Series, htf: pd.DataFrame) -> pd.Da
     right = htf.sort_values("available_at")
     merged = pd.merge_asof(left, right, left_on="decision_time", right_on="available_at",
                            direction="backward", allow_exact_matches=True)
+    # A higher-timeframe candle that closed long ago is not "context", it is missing data (for
+    # example 15m history was backfilled but 1h was not). Treat it as unavailable rather than
+    # silently reusing it; five days comfortably covers weekends and holiday closures.
+    too_old = (merged["decision_time"] - merged["available_at"]) > MAX_HIGHER_TIMEFRAME_AGE
+    value_columns = [c for c in merged.columns if c not in ("decision_time", "_order", "available_at")]
+    merged.loc[too_old, value_columns] = np.nan
     merged = merged.sort_values("_order").drop(columns=["decision_time", "_order", "available_at"])
     merged.index = decision_time.index
     return merged
@@ -235,4 +245,7 @@ def build_features(candles_15m: pd.DataFrame, higher: dict[str, pd.DataFrame], a
         else:
             parts.append(align_higher_timeframe(decision_time, higher_timeframe_features(htf_candles, timeframe)))
     features = pd.concat(parts, axis=1)
-    return features[FEATURE_NAMES].astype(float)
+    # Rounding removes last-bit differences between platforms (macOS and Linux disagree in the
+    # final digits of sin, rolling std and similar), so the same candles give bit-identical
+    # features, dataset versions and trained models everywhere.
+    return features[FEATURE_NAMES].astype(float).round(FEATURE_DECIMALS)

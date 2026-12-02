@@ -117,6 +117,8 @@ export interface ModelInfo {
     probabilities: string
     summary: Record<'accuracy' | 'balancedAccuracy' | 'macroF1' | 'logLoss' | 'brierScore', MetricSummary>
     majoritySummary: Record<'accuracy' | 'balancedAccuracy' | 'macroF1' | 'logLoss' | 'brierScore', MetricSummary>
+    stability?: { folds: number; foldsAboveChance: number; foldsWithLowerLogLossThanBaseline: number; worstFoldBalancedAccuracy: number }
+    featureImportanceStability?: { folds: number; meanRankCorrelation: number; topFeaturesSharedByAllFolds: number; topFeaturesConsidered: number } | null
     foldResults: { fold: number; trainRows: number; evaluationStart: string; evaluationEnd: string; balancedAccuracy: number; logLoss: number; majorityBalancedAccuracy: number }[]
   }
   comparison: {
@@ -129,6 +131,14 @@ export interface ModelInfo {
   }[]
   evaluationVerdict: 'BEATS_BASELINE' | 'NO_SKILL_DEMONSTRATED'
   verdictReasons: string[]
+  /** Block-bootstrap intervals on the test set. Absent on models trained before they were introduced. */
+  testConfidenceIntervals?: {
+    method: string
+    confidence: number
+    resamples: number
+    blockRows: number
+    intervals: Record<'accuracy' | 'balancedAccuracy' | 'logLoss' | 'logLossImprovement', { estimate: number; lower: number; upper: number }>
+  }
   thresholdTable: { threshold: number; directionalCalls: number; coverage: number; precision: number | null }[]
   featureImportance: { feature: string; importance: number }[]
   featureImportanceKind: string

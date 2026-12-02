@@ -28,7 +28,12 @@ class XGBoostModel:
         )
 
     def fit(self, X: np.ndarray, y: np.ndarray) -> "XGBoostModel":
-        self.model.fit(X, y, sample_weight=compute_sample_weight("balanced", y))
+        # XGBoost needs labels 0..k-1 with no holes, so a fold that lacks a class (say, no SIDEWAYS
+        # rows) is fitted on re-indexed labels and mapped back to the full class order afterwards.
+        self.classes_ = np.unique(y)
+        positions = np.searchsorted(self.classes_, y)
+        self.model.set_params(num_class=len(self.classes_))
+        self.model.fit(X, positions, sample_weight=compute_sample_weight("balanced", y))
         return self
 
     def predict_proba(self, X: np.ndarray) -> np.ndarray:
@@ -39,18 +44,51 @@ class XGBoostModel:
         return np.asarray(self.model.feature_importances_, dtype=float)
 
 
+class SingleClassGuard:
+    """Wraps a model so that a training set containing only one class is handled by predicting
+    that class with certainty, instead of crashing deep inside the estimator. With two or more
+    classes the wrapped model is used unchanged."""
+
+    def __init__(self, model):
+        self.model = model
+        self.constant_class: int | None = None
+
+    def fit(self, X: np.ndarray, y: np.ndarray) -> "SingleClassGuard":
+        present = np.unique(y)
+        if len(present) < 2:
+            self.constant_class = int(present[0])
+        else:
+            self.constant_class = None
+            self.model.fit(X, y)
+        return self
+
+    @property
+    def classes_(self):
+        return np.array([self.constant_class]) if self.constant_class is not None else self.model.classes_
+
+    def predict_proba(self, X: np.ndarray) -> np.ndarray:
+        if self.constant_class is not None:
+            return np.ones((len(X), 1))
+        return self.model.predict_proba(X)
+
+
+def unwrap(model):
+    """The underlying estimator of a (possibly guarded) model."""
+    return model.model if isinstance(model, SingleClassGuard) else model
+
+
 def build_model(model_type: str, config: PipelineConfig):
     if model_type == "majority":
         # Predicts the training-set class frequencies for every row.
         return DummyClassifier(strategy="prior")
     if model_type == "logreg":
         # The scaler is part of the pipeline, so it is always fitted on the training rows only.
-        return Pipeline([
+        return SingleClassGuard(Pipeline([
             ("scale", StandardScaler()),
             ("model", LogisticRegression(random_state=config.random_seed, **config.logreg_params)),
-        ])
+        ]))
     if model_type == "xgboost":
-        return XGBoostModel(config.xgb_params, config.random_seed)
+        return SingleClassGuard(XGBoostModel(config.xgb_params, config.random_seed))
     raise ValueError(f"Unknown model type: {model_type}")
 
 
@@ -67,6 +105,11 @@ def predict_proba(model, X: np.ndarray) -> np.ndarray:
 
 
 def feature_importance(model, model_type: str) -> np.ndarray | None:
+    """Importance per feature, normalised to sum to 1; None when the model has none to report
+    (the baseline, or a model that only ever saw one class)."""
+    if isinstance(model, SingleClassGuard) and model.constant_class is not None:
+        return None
+    model = unwrap(model)
     if model_type == "xgboost":
         return model.feature_importance()
     if model_type == "logreg":

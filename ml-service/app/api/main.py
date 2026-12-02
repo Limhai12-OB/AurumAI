@@ -67,8 +67,8 @@ def create_app(settings: Settings | None = None, source=None) -> FastAPI:
     def active_metadata() -> dict | None:
         try:
             loaded = store.load_active()
-        except Exception:  # a corrupt artifact must not take the service down
-            log.exception("The active model could not be loaded")
+        except Exception as error:  # a damaged artifact must not take the service down
+            log.error("The active model could not be loaded: %s", error)
             return None
         return loaded[1] if loaded else None
 

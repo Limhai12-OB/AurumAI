@@ -13,6 +13,7 @@ from app.artifacts.store import ModelStore
 from app.config import BASE_TIMEFRAME, CLASSES, HIGHER_TIMEFRAMES, PipelineConfig, Settings
 from app.data.loader import CandleSource, resolve_data_source
 from app.dataset.builder import Dataset, InsufficientDataError, build_dataset
+from app.evaluation.bootstrap import block_bootstrap
 from app.evaluation.metrics import evaluate, threshold_table
 from app.evaluation.report import write_report
 from app.evaluation.splits import Split, chronological_split
@@ -26,7 +27,7 @@ VERSION_PREFIX = {"logreg": "lr", "xgboost": "xgb"}
 MAX_ACCEPTABLE_ECE = 0.05
 #: Balanced accuracy must beat chance (1/3) by this margin on test and in walk-forward.
 SKILL_MARGIN = 0.02
-THRESHOLD_GRID = [0.40, 0.45, 0.50, 0.55, 0.60]
+THRESHOLD_GRID = [0.35, 0.40, 0.45, 0.50, 0.55, 0.60]
 
 LIMITATIONS = [
     "Predicted classes are statistical labels over a fixed horizon, not trade recommendations.",
@@ -55,9 +56,19 @@ def _segment(dataset: Dataset, part: slice) -> dict:
             "class_distribution": {name: int(counts[i]) for i, name in enumerate(CLASSES)}}
 
 
-def _verdict(test: dict, majority_test: dict, walk_forward_summary: dict) -> tuple[str, list[str]]:
+def _verdict(test: dict, majority_test: dict, walk_forward_summary: dict, intervals: dict | None = None) -> tuple[str, list[str]]:
+    """BEATS_BASELINE only when point estimates clear the bar AND the block-bootstrap intervals
+    exclude "no better than the baseline". A lucky point estimate is not enough."""
     chance = 1.0 / len(CLASSES)
     reasons = []
+    if intervals is not None:
+        improvement, accuracy = intervals["log_loss_improvement"], intervals["balanced_accuracy"]
+        if not improvement["lower"] > 0:
+            reasons.append(f"The 95% interval for the log-loss improvement over the baseline "
+                           f"[{improvement['lower']:+.4f}, {improvement['upper']:+.4f}] includes zero.")
+        if not accuracy["lower"] > chance:
+            reasons.append(f"The 95% interval for test balanced accuracy "
+                           f"[{accuracy['lower']:.3f}, {accuracy['upper']:.3f}] includes chance ({chance:.3f}).")
     if not test["log_loss"] < majority_test["log_loss"]:
         reasons.append(f"Test log loss {test['log_loss']:.4f} is not below the majority baseline "
                        f"{majority_test['log_loss']:.4f}.")
@@ -70,7 +81,8 @@ def _verdict(test: dict, majority_test: dict, walk_forward_summary: dict) -> tup
     if reasons:
         return "NO_SKILL_DEMONSTRATED", reasons
     return "BEATS_BASELINE", ["Beats the majority baseline on test log loss and exceeds chance in walk-forward "
-                              "and on the test set. This is evidence of signal, not of profitability."]
+                              "and on the test set, with block-bootstrap intervals that exclude no improvement. "
+                              "This is evidence of a classification signal, not of profitability."]
 
 
 def run_training(settings: Settings, config: PipelineConfig, source: CandleSource,
@@ -93,7 +105,7 @@ def run_training(settings: Settings, config: PipelineConfig, source: CandleSourc
     development = slice(0, split.validation.stop)
     walk_forward = run_walk_forward(X[development], y[development], times.iloc[development].reset_index(drop=True), config)
 
-    models, results = {}, {}
+    models, results, calibrated = {}, {}, {}
     for model_type in MODEL_TYPES:
         model = build_model(model_type, config).fit(X[split.train], y[split.train])
         proba = {name: predict_proba(model, X[part]) for name, part in
@@ -111,6 +123,7 @@ def run_training(settings: Settings, config: PipelineConfig, source: CandleSourc
         thresholds = threshold_table(y[split.validation][half:], holdout_calibrator.transform(proba["validation"][half:]), THRESHOLD_GRID)
 
         models[model_type] = (model, calibrator)
+        calibrated[model_type] = calibrated_test
         results[model_type] = {
             "train": evaluate(y[split.train], proba["train"], include_reliability=False),
             "validation": evaluate(y[split.validation], proba["validation"], include_reliability=False),
@@ -124,7 +137,13 @@ def run_training(settings: Settings, config: PipelineConfig, source: CandleSourc
     comparison = []
     for model_type in MODEL_TYPES:
         r, wf = results[model_type], walk_forward["summary"][model_type]
-        verdict, reasons = ("BASELINE", []) if model_type == "majority" else _verdict(r["test"], majority_test, wf)
+        if model_type == "majority":
+            verdict, reasons = "BASELINE", []
+        else:
+            # Model and baseline are resampled together, so the interval is for their difference.
+            r["test_confidence_intervals"] = block_bootstrap(
+                y[split.test], calibrated[model_type], calibrated["majority"], config.horizon_candles, seed=config.random_seed)
+            verdict, reasons = _verdict(r["test"], majority_test, wf, r["test_confidence_intervals"]["intervals"])
         r["verdict"], r["verdict_reasons"] = verdict, reasons
         keys = ("accuracy", "balanced_accuracy", "macro_f1", "log_loss", "brier_score", "expected_calibration_error")
         comparison.append({
@@ -181,6 +200,7 @@ def run_training(settings: Settings, config: PipelineConfig, source: CandleSourc
             "hyperparameters": config.logreg_params if model_type == "logreg" else config.xgb_params,
             "metrics": {"train": r["train"], "validation": r["validation"], "test": r["test"],
                         "test_uncalibrated": r["test_uncalibrated"], "majority_baseline_test": majority_test},
+            "test_confidence_intervals": r["test_confidence_intervals"],
             "calibration": {
                 "method": r["calibration_selection"]["selected"],
                 "fitted_on": "validation split",
@@ -191,6 +211,8 @@ def run_training(settings: Settings, config: PipelineConfig, source: CandleSourc
             },
             "walk_forward": {**{k: walk_forward[k] for k in ("method", "folds", "min_train_fraction", "purge_rows", "probabilities")},
                              "summary": walk_forward["summary"][model_type],
+                             "stability": walk_forward["stability"][model_type],
+                             "feature_importance_stability": walk_forward["feature_importance_stability"][model_type],
                              "majority_summary": walk_forward["summary"]["majority"],
                              "fold_results": [{**{k: f[k] for k in f if k != "models"}, **f["models"][model_type],
                                                "majority_balanced_accuracy": f["models"]["majority"]["balanced_accuracy"],
