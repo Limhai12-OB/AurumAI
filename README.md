@@ -9,18 +9,21 @@ Trading intelligence dashboard for **XAUUSD** (Gold / US Dollar).
 - **Phase 3** — a machine learning research pipeline: a Python service that builds datasets from
   the stored candles, trains and evaluates models, and serves predictions through the backend.
   Documentation: **[docs/ML.md](docs/ML.md)**.
-- **Phase 4 (this phase)** — a real backtesting engine with trading costs, including
-  out-of-sample backtests of the model's calls, and a target sensitivity analysis.
+- **Phase 4** — a real backtesting engine with trading costs, including out-of-sample backtests
+  of the model's calls, and a target sensitivity analysis.
   Documentation: **[docs/BACKTESTING.md](docs/BACKTESTING.md)**.
+- **Phase 5 (this phase)** — a second market data provider, Massive (Polygon.io), as a route to
+  real historical candles for training and backtesting. See
+  [Market data provider](#market-data-provider).
 
 > **Data honesty.** Without a provider API key the backend runs in **demo mode** and serves a
-> simulated dataset that is labelled as such everywhere. Real-provider access has been
-> implemented and tested against recorded responses, but **has not been verified with a real
-> API key** (none was available). For the same reason **no model has been trained on real
-> XAUUSD data**: the ML pipeline has only been run on the demo dataset, and its output is
-> labelled *demo*, and every backtest so far has run on demo data. Trade scenarios and the AI
-> analysis text are still unvalidated demos regardless of the data source. Nothing here is
-> financial advice.
+> simulated dataset that is labelled as such everywhere. With a Massive (Polygon.io) key it
+> collects real XAUUSD candles — verified in Phase 5 — but on the Basic plan they arrive **a day
+> late**, so the app is a research tool, not a live feed. A model has been trained on two years
+> of real candles; its edge over the baseline is small and mostly non-directional, and a
+> favourable backtest of it does not hold up to scrutiny (see the linked docs). The Twelve Data
+> adapter remains unverified. Trade scenarios and the AI analysis text are unvalidated demos.
+> Nothing here is financial advice.
 
 ## Quick start
 
@@ -39,9 +42,14 @@ one — see [Machine learning](#machine-learning-phase-3).
 
 ### Enabling real XAUUSD data
 
-1. Create a Twelve Data account and API key at <https://twelvedata.com>.
-2. Put it in `.env`: `MARKET_DATA_API_KEY=your_key` (never commit `.env`).
-3. `docker compose up -d backend` (or restart the host-run backend).
+Pick one provider (details and caveats under [Market data provider](#market-data-provider)):
+
+| Provider | `.env` | Best for |
+|---|---|---|
+| Massive (Polygon.io) | `MARKET_DATA_PROVIDER=massive`, `MARKET_DATA_API_KEY=...`, `MARKET_DATA_REQUESTS_PER_MINUTE=4` | Historical candles for training and backtesting (delivered a day late on the Basic plan) |
+| Twelve Data | `MARKET_DATA_PROVIDER=twelvedata`, `MARKET_DATA_API_KEY=...` | Current candles (XAU/USD likely needs a paid plan) |
+
+Then `docker compose up -d backend` (or restart the host-run backend). Never commit `.env`.
 
 On startup the backend backfills each timeframe and the header changes to **Connected**. If the
 key is rejected or the plan does not cover XAU/USD, the header shows **Unavailable** with the
@@ -83,10 +91,11 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 collection keeps only ~1000 candles per timeframe; training needs the
 [historical backfill](docs/ML.md#historical-backfill) first.
 
-**Result so far (demo data only):** on the simulated dataset both models beat the baseline
-(test balanced accuracy 0.40–0.42 against 0.33) by learning the simulator's own session
-volatility cycle. That validates the pipeline and says nothing about gold. XGBoost did not
-clearly beat Logistic Regression.
+**Result on real data (Massive, Dec 2024 – Dec 2026, 44,884 rows):** XGBoost reaches 0.388 test
+balanced accuracy against 0.333 for the baseline and stays above chance in every walk-forward
+fold (0.373 ± 0.007). The edge is mostly knowing *when* gold is quiet rather than *which way* it
+will move: SIDEWAYS recall is 0.70, UP and DOWN recall 0.21 and 0.25. Logistic Regression did not
+clear the bar. Details in [docs/ML.md](docs/ML.md#results-on-real-data).
 
 ## Backtesting (Phase 4)
 
@@ -100,9 +109,11 @@ Details: **[docs/BACKTESTING.md](docs/BACKTESTING.md)**.
 - `python -m app.cli sensitivity` checks how walk-forward results depend on the target's horizon
   and threshold, without touching the test set.
 
-**Result so far (demo data only):** the demo model's calls lost 17.8% out-of-sample after costs
-(121 trades, profit factor 0.77), even though the model beat its classification baseline. That
-is the point of this phase: classification skill and profitability are different things.
+**Result on real data:** out-of-sample (18 Aug – 1 Dec 2026) the model's calls lost 6.0% at the
+default 0.45 threshold (26 trades) and made 27.2% at 0.40 (202 trades). The second figure is not
+evidence of profitability: 193 of those trades were shorts while gold fell 17.5%, nearly all the
+profit came from one month, and the sign flips with the threshold. See
+[docs/BACKTESTING.md](docs/BACKTESTING.md#results-on-real-data).
 
 ## Architecture
 
@@ -130,6 +141,7 @@ PostgreSQL ──(read-only)──► ml-service (Python: dataset, features, tra
 | Package | Responsibility |
 |---|---|
 | `provider` | `MarketDataProvider` abstraction, error classification, provider selection |
+| `provider.massive` | Massive (Polygon.io) adapter: bearer auth, ticker/range mapping, paging, parsing |
 | `provider.twelvedata` | Twelve Data adapter: auth header, symbol/interval mapping, parsing, retries, local rate limiter |
 | `provider.demo` | Deterministic simulated dataset used when no key is configured |
 | `validation` | Candle validation and normalisation |
@@ -156,13 +168,42 @@ PostgreSQL ──(read-only)──► ml-service (Python: dataset, features, tra
 
 ## Market data provider
 
-**Selected: [Twelve Data](https://twelvedata.com/docs)** (`GET /time_series`).
+Two providers are implemented behind the same interface. Massive has been verified with a real
+key; Twelve Data has not.
 
-| Considered | Outcome |
-|---|---|
-| **Twelve Data** | Chosen. Documented REST API, API-key auth, all five intervals native (`5min`, `15min`, `1h`, `4h`, `1day`), up to 5000 candles per call, date-range queries, explicit error codes. Docs and error format were checked against the live API. |
-| OANDA v20 | Strong candidate (bid/ask/mid candles, `complete` flag, tick volume, free practice account). Its documentation could not be reached from the development environment, so no adapter was written from unverified assumptions. A good second adapter. |
-| Dukascopy | No documented public REST API for candles was found; not suitable. |
+### Massive (Polygon.io) — added in Phase 5
+
+`GET /v2/aggs/ticker/C:XAUUSD/range/{multiplier}/{timespan}/{from}/{to}` on `api.massive.com`
+(`api.polygon.io` answers identically). The endpoint, bearer authentication and error format were
+checked against the live API; the rest is from the provider's documentation.
+
+- **Plan.** Verified with a real key on what appears to be the *Currencies Basic* plan: gold is
+  covered, history goes back two years, data runs to the end of the previous UTC day, and the
+  provider answers 429 above roughly 5 requests per minute (use
+  `MARKET_DATA_REQUESTS_PER_MINUTE=4`).
+- **What end-of-day means here.** Candles arrive about a day late. That is fine for building
+  datasets, training and backtesting. It is not suitable for live use: the header reads
+  **Delayed**, and every prediction is marked stale with decision `WAIT`.
+- **Ticker.** `C:XAUUSD` (confirmed).
+- **Bar alignment.** The provider anchors multi-minute bars to the start of the requested window,
+  so the adapter always starts its window on a UTC multiple of the timeframe.
+- **Timestamps.** `t` is the bar start in Unix milliseconds, UTC. Bars are built from bid/ask
+  quotes; intervals with no quotes have no bar (left as gaps).
+- **Volume.** The provider's `v` is a quote count, not traded volume, so it is not stored.
+- **Paging.** Long ranges come back in pages; each page is one request and the adapter waits for
+  the per-minute budget between them, so a first backfill can take a minute or two.
+- **Daily candles** are stored with whatever session start the provider uses.
+
+### Why not OANDA
+
+OANDA's v20 API (free practice account, bid/ask/mid candles) was the first choice for Phase 5.
+On the network this project was developed on, every `oanda.com` host — documentation and API —
+resolves to `127.0.0.1`, so it can be neither read nor reached. No adapter was written from
+unverified assumptions and the block was not worked around.
+
+### Twelve Data
+
+`GET /time_series`.
 
 What you need to know about Twelve Data:
 
@@ -246,11 +287,11 @@ See `.env.example`.
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `MARKET_DATA_PROVIDER` | `auto` | `auto` (Twelve Data if a key is set, else demo), `twelvedata`, `demo` |
-| `MARKET_DATA_API_KEY` | – | Twelve Data API key (backend only) |
-| `MARKET_DATA_BASE_URL` | `https://api.twelvedata.com` | Provider base URL |
+| `MARKET_DATA_PROVIDER` | `auto` | `auto` (Twelve Data if a key is set, else demo), `twelvedata`, `massive`, `demo` |
+| `MARKET_DATA_API_KEY` | – | API key of the selected provider (backend only) |
+| `MARKET_DATA_BASE_URL` | provider default | Provider base URL override |
 | `MARKET_DATA_REFRESH_INTERVAL` | `5m` | Minimum gap between provider calls per timeframe |
-| `MARKET_DATA_REQUESTS_PER_MINUTE` | `8` | Local request budget |
+| `MARKET_DATA_REQUESTS_PER_MINUTE` | `8` | Local request budget (use 5 for Massive's free plan) |
 | `MARKET_DATA_BACKFILL_CANDLES` | `1000` | Candles requested per timeframe on first run |
 | `MARKET_DATA_SCHEDULED_REFRESH` | `true` | Disable to refresh only manually |
 | `DATABASE_URL` / `DATABASE_USERNAME` / `DATABASE_PASSWORD` | local defaults | PostgreSQL connection |
@@ -293,7 +334,7 @@ REST API.
   they will be rejected and visible in `market_candle_rejection`.
 - The market calendar (Fri 22:00 – Sun 22:00 UTC closed) is approximate and ignores holidays.
 - Polling only; no streaming, no tick data, no bid/ask.
-- No model has been trained on real XAUUSD data; see docs/ML.md for the ML limitations.
+- The real-data model's edge is small and unproven as a trading signal; see docs/ML.md and docs/BACKTESTING.md.
 - Alerts are not evaluated against market data.
 - Backtests ignore margin, financing, variable spreads and liquidity; see docs/BACKTESTING.md.
 - The frontend loads 1000 candles per timeframe up front; there is no lazy history loading.

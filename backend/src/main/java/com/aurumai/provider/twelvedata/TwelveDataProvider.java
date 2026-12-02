@@ -7,6 +7,7 @@ import com.aurumai.provider.MarketDataProvider;
 import com.aurumai.provider.ProviderException;
 import com.aurumai.provider.ProviderException.Kind;
 import com.aurumai.provider.RawCandle;
+import com.aurumai.provider.RequestBudget;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -14,8 +15,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
@@ -38,6 +37,7 @@ import org.springframework.web.util.UriBuilder;
 public class TwelveDataProvider implements MarketDataProvider {
 
     private static final Logger log = LoggerFactory.getLogger(TwelveDataProvider.class);
+    public static final String DEFAULT_BASE_URL = "https://api.twelvedata.com";
     static final String PROVIDER_SYMBOL = "XAU/USD";
     private static final int MAX_OUTPUT_SIZE = 5000;
     private static final DateTimeFormatter RANGE_FORMAT =
@@ -51,21 +51,18 @@ public class TwelveDataProvider implements MarketDataProvider {
             Timeframe.D1, "1day");
 
     private final RestClient restClient;
-    private final Clock clock;
-    private final int requestsPerMinute;
     private final int maxRetries;
-    private final Deque<Instant> recentRequests = new ArrayDeque<>();
+    private final RequestBudget budget;
     private final TwelveDataResponseParser parser = new TwelveDataResponseParser();
 
     public TwelveDataProvider(MarketDataProperties properties, RestClient.Builder builder, Clock clock) {
-        this.clock = clock;
-        this.requestsPerMinute = properties.requestsPerMinute();
+        this.budget = new RequestBudget(clock, properties.requestsPerMinute());
         this.maxRetries = properties.maxRetries();
         var requestFactory = new JdkClientHttpRequestFactory(
                 HttpClient.newBuilder().connectTimeout(properties.requestTimeout()).build());
         requestFactory.setReadTimeout(properties.requestTimeout());
         this.restClient = builder
-                .baseUrl(properties.baseUrl())
+                .baseUrl(properties.baseUrlOr(DEFAULT_BASE_URL))
                 .defaultHeader("Authorization", "apikey " + properties.apiKey())
                 .requestFactory(requestFactory)
                 .build();
@@ -74,8 +71,7 @@ public class TwelveDataProvider implements MarketDataProvider {
     /** Test constructor: uses the supplied (mock-bound) client as is. */
     TwelveDataProvider(RestClient restClient, Clock clock, int requestsPerMinute, int maxRetries) {
         this.restClient = restClient;
-        this.clock = clock;
-        this.requestsPerMinute = requestsPerMinute;
+        this.budget = new RequestBudget(clock, requestsPerMinute);
         this.maxRetries = maxRetries;
     }
 
@@ -111,7 +107,7 @@ public class TwelveDataProvider implements MarketDataProvider {
             if (attempt > 0) {
                 pause(Duration.ofMillis(600L * attempt));
             }
-            acquirePermit();
+            budget.acquire();
             try {
                 List<RawCandle> candles = request(timeframe, params);
                 log.debug("Twelve Data returned {} {} candles", candles.size(), timeframe.id());
@@ -144,21 +140,6 @@ public class TwelveDataProvider implements MarketDataProvider {
         } catch (ResourceAccessException e) {
             throw new ProviderException(Kind.TIMEOUT, "Twelve Data request timed out or the network is unreachable", null, e);
         }
-    }
-
-    /** Sliding one-minute window; refuses locally instead of spending a credit on a certain 429. */
-    private synchronized void acquirePermit() {
-        Instant now = clock.instant();
-        Instant windowStart = now.minus(Duration.ofMinutes(1));
-        while (!recentRequests.isEmpty() && !recentRequests.peekFirst().isAfter(windowStart)) {
-            recentRequests.pollFirst();
-        }
-        if (recentRequests.size() >= requestsPerMinute) {
-            Duration wait = Duration.between(now, recentRequests.peekFirst().plus(Duration.ofMinutes(1)));
-            throw new ProviderException(Kind.RATE_LIMITED,
-                    "Local request budget of " + requestsPerMinute + " requests/minute reached", wait, null);
-        }
-        recentRequests.addLast(now);
     }
 
     private static void pause(Duration duration) {

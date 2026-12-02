@@ -68,7 +68,9 @@ class CandleValidatorTest {
     void enforcesTimeframeBoundaries() {
         assertThat(rejectionReason(Timeframe.M15, candle("2026-12-01T10:05:00Z", "1", "2", "1", "1"))).contains("15m boundary");
         assertThat(rejectionReason(Timeframe.H1, candle("2026-12-01T09:30:00Z", "1", "2", "1", "1"))).contains("1h boundary");
-        assertThat(rejectionReason(Timeframe.D1, candle("2026-11-30T05:00:00Z", "1", "2", "1", "1"))).contains("1d boundary");
+        assertThat(rejectionReason(Timeframe.D1, candle("2026-11-30T05:30:00Z", "1", "2", "1", "1"))).contains("1d boundary");
+        // A provider may anchor daily candles to its own session start, e.g. 22:00 UTC.
+        assertThat(CandleValidator.isAligned(Timeframe.D1, Instant.parse("2026-11-30T22:00:00Z"))).isTrue();
         assertThat(CandleValidator.isAligned(Timeframe.H4, Instant.parse("2026-12-01T08:00:00Z"))).isTrue();
         assertThat(CandleValidator.isAligned(Timeframe.H4, Instant.parse("2026-12-01T08:30:00Z"))).isFalse();
     }

@@ -27,9 +27,11 @@ spring:
 aurum:
   market-data:
     # auto = Twelve Data when an API key is configured, otherwise the labelled demo dataset.
+    # Other values: twelvedata, massive, demo.
     provider: ${MARKET_DATA_PROVIDER:auto}
     api-key: ${MARKET_DATA_API_KEY:}
-    base-url: ${MARKET_DATA_BASE_URL:https://api.twelvedata.com}
+    # Empty = the selected provider's default (api.twelvedata.com or api.massive.com).
+    base-url: ${MARKET_DATA_BASE_URL:}
     refresh-interval: ${MARKET_DATA_REFRESH_INTERVAL:5m}
     scheduled-refresh-enabled: ${MARKET_DATA_SCHEDULED_REFRESH:true}
     backfill-candles: ${MARKET_DATA_BACKFILL_CANDLES:1000}

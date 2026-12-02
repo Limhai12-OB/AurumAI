@@ -26,6 +26,9 @@ import org.springframework.stereotype.Service;
 @Service
 public class DataStatusService {
 
+    /** Newest candle older than this while the market is open means the feed itself is delayed. */
+    private static final Duration MAX_CANDLE_LAG = Duration.ofHours(2);
+
     private final MarketDataProvider provider;
     private final MarketDataCollectionService collection;
     private final SyncStateRepository syncStates;
@@ -81,6 +84,12 @@ public class DataStatusService {
         } else if (!marketOpen) {
             status = "CONNECTED";
             message = "Market closed. Showing the last collected candles.";
+        } else if (latestCandle.plus(Timeframe.M5.duration()).isBefore(now.minus(MAX_CANDLE_LAG))) {
+            // Collection is succeeding but the provider is not delivering recent candles
+            // (for example an end-of-day plan). Never present that as a current feed.
+            status = "DELAYED";
+            message = "Collection is working, but the newest candle from " + source.label() + " is "
+                    + Duration.between(latestCandle, now).toHours() + " hours old. The provider plan may deliver delayed data.";
         } else if (age != null && age <= interval * 2 + 90) {
             status = "CONNECTED";
             message = "Polled from " + source.label() + " every " + describe(properties.refreshInterval())

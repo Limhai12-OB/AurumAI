@@ -18,7 +18,8 @@ import org.springframework.validation.annotation.Validated;
 public record MarketDataProperties(
         @NotBlank String provider,
         String apiKey,
-        @NotBlank String baseUrl,
+        /** Provider API base URL; empty selects the chosen provider's default. */
+        String baseUrl,
         @NotNull Duration refreshInterval,
         boolean scheduledRefreshEnabled,
         @Min(250) @Max(5000) int backfillCandles,
@@ -27,6 +28,11 @@ public record MarketDataProperties(
         @Min(0) @Max(5) int maxRetries,
         @NotNull Duration manualRefreshCooldown,
         List<String> corsAllowedOrigins) {
+
+    /** The configured base URL, or {@code fallback} when none is set. */
+    public String baseUrlOr(String fallback) {
+        return baseUrl == null || baseUrl.isBlank() ? fallback : baseUrl.trim();
+    }
 
     public boolean hasApiKey() {
         return apiKey != null && !apiKey.isBlank();

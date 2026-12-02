@@ -169,8 +169,11 @@ public class MarketDataCollectionService {
             log.warn("{} candles for {} arrived out of order and were sorted", source, timeframe.id());
         }
         if (!report.rejected().isEmpty()) {
-            report.rejected().forEach(r -> log.warn("Rejected {} candle at {}: {} [{}]",
+            // Every rejection is stored; only the first few are logged so a bad batch cannot flood the log.
+            report.rejected().stream().limit(5).forEach(r -> log.warn("Rejected {} candle at {}: {} [{}]",
                     timeframe.id(), r.openTime(), r.reason(), r.rawValues()));
+            log.warn("{} of {} {} candles from {} were rejected (see table market_candle_rejection)",
+                    report.rejected().size(), raw.size(), timeframe.id(), source);
             store.recordRejections(timeframe, source, report.rejected());
         }
         List<Candle> accepted = report.accepted();

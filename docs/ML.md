@@ -4,11 +4,11 @@ A reproducible research pipeline that turns stored XAUUSD candles into a three-c
 forecast, evaluates it honestly, and serves it through the application. It is decision support,
 not a trading system: nothing here places orders or estimates profit.
 
-> **Current state of the data.** No market data API key has been configured, so the database
-> contains only the **simulated demo dataset**. A real XAUUSD model has therefore **not** been
-> trained. The pipeline has been run end to end on the demo data to prove that it works; every
-> artifact, prediction and screen produced that way is labelled *demo*. See
-> [Results so far](#results-so-far) and [Training on real data](#training-on-real-data).
+> **Current state of the data.** Since Phase 5 the database holds two years of real XAUUSD candles
+> from Massive (Polygon.io), and a model has been trained on them — see
+> [Results on real data](#results-on-real-data). The earlier demo-data run is kept below for
+> comparison. The provider plan delivers data a day late, so the model is usable for research,
+> not for live calls.
 
 ## Architecture
 
@@ -42,11 +42,11 @@ The frontend never calls the ML service; the backend is its only client.
 
 | Question | Answer |
 |---|---|
-| Source | Table `market_candle`, one `data_source` at a time (`TWELVE_DATA` or `DEMO`); sources are never mixed |
+| Source | Table `market_candle`, one `data_source` at a time (`MASSIVE`, `TWELVE_DATA` or `DEMO`); sources are never mixed |
 | Base timeframe | 15m, completed and validated candles only |
 | Context timeframes | 1h and 4h |
-| What is stored now | `DEMO` only: 30,720 15m / 7,680 1h / 1,920 4h candles, 2023-10-26 → 2025-01-16 |
-| Gaps | Weekends (64 in the demo range). Gaps are reported, never filled |
+| What is stored now | `MASSIVE`: 47,109 15m / 12,185 1h / 3,166 4h candles, 2024-12-05 → 2026-12-01, none rejected. `DEMO`: 30,720 / 7,680 / 1,920, 2023-10-26 → 2025-01-16 |
+| Gaps | Real data: 109 weekends plus 546 short intraday gaps on 15m (mostly the daily one-hour break). Gaps are reported, never filled |
 | Duplicates / incomplete | Removed and counted; the forming candle is never used |
 | Volume | Not used. Twelve Data supplies none for spot gold; demo volume is simulated |
 
@@ -193,9 +193,40 @@ The reasons are returned with the prediction. The threshold is configurable; the
 coverage and class precision for 0.40–0.60 on validation rows the calibrator did not see. None of
 these thresholds is claimed to be profitable. UP/DOWN are never translated into BUY/SELL.
 
-## Results so far
+## Results on real data
 
-**Demo data only** — run `20261201-135631`, dataset `a161883319c4`: 29,171 rows from
+**Massive (Polygon.io) XAUUSD, run `20261202-011051`**, dataset `d43ed2acdfac`: 44,884 rows from
+2024-12-16 to 2026-12-01 (train 31,406 to 4 May 2026 · validation 6,721 · test 6,733 from 18 Aug 2026).
+Class balance 29% DOWN / 39% SIDEWAYS / 32% UP.
+
+| Model | Test balanced acc. | Test log loss | Test Brier | Walk-forward balanced acc. (mean ± sd) | Verdict |
+|---|---|---|---|---|---|
+| Majority baseline | 0.333 | 1.1038 | 0.6693 | 0.333 ± 0.000 | – |
+| Logistic Regression | 0.351 | 1.0763 | 0.6512 | 0.372 ± 0.007 | no skill demonstrated |
+| XGBoost | 0.388 | 1.0921 | 0.6514 | 0.373 ± 0.007 | beats baseline |
+
+How to read this:
+
+- **The edge is small and mostly not directional.** XGBoost is above chance in all five walk-forward
+  folds (0.366–0.384) and on the test set, but its strength is recognising SIDEWAYS (recall 0.70).
+  Directional recall is 0.25 for DOWN and 0.21 for UP, with precision 0.41 and 0.34. Its most
+  important features are hour of day and the session flags: it has learned when gold tends to move,
+  far more than which way.
+- **Logistic Regression fails the test-set bar** (0.351 against the required 0.353), although its
+  test log loss is the lowest. It is not promoted.
+- **Calibration** (isotonic for XGBoost) left test log loss essentially unchanged (1.0918 → 1.0921);
+  test ECE is 0.022 (acceptable).
+- **No directional call ever exceeds 50%** on the validation hold-out. At the default 0.45 threshold
+  only 2.7% of rows produce a call, with class precision 0.34.
+- This is one two-year sample from one provider, with overlapping labels. The out-of-sample backtest
+  in [BACKTESTING.md](BACKTESTING.md#results-on-real-data) shows why it is not evidence of profitability.
+
+`xgb-20261202-011051` is the promoted model. Because the provider plan delivers data a day late,
+every prediction it serves is marked stale and the decision is `WAIT`.
+
+## Results on demo data
+
+Run `20261201-135631` on the simulated dataset, dataset `a161883319c4`: 29,171 rows from
 2023-11-07 to 2025-01-16 (train 20,407 · validation 4,364 · test 4,376).
 
 | Model | Test balanced acc. | Test log loss | Test Brier | Walk-forward balanced acc. (mean ± sd) |
@@ -257,9 +288,11 @@ Training refuses to run with fewer than 5000 labelled rows.
 
 ### Training on real data
 
-1. Put a Twelve Data key in `.env` and set `ADMIN_TOKEN`; restart the backend.
+1. Configure a provider key in `.env` (Massive is the practical choice for history: `MARKET_DATA_PROVIDER=massive`)
+   and set `ADMIN_TOKEN`; restart the backend.
 2. Backfill 15m, 1h and 4h history (see above). Aim for at least a year.
-3. `python -m app.cli assess --source TWELVE_DATA`, then `train --source TWELVE_DATA`.
+3. `python -m app.cli assess`, then `train` (with real candles stored, `auto` selects them over demo data;
+   or pass `--source MASSIVE` / `--source TWELVE_DATA`).
 4. Read the report. Promote only a model whose verdict and calibration justify it.
 
 A model is only ever applied to the data source it was trained on: with the backend serving
@@ -319,7 +352,7 @@ npm test                                         # includes prediction-state pre
 
 ## Limitations
 
-- **No real-data model exists yet.** Everything measured so far is on simulated data.
+- The real-data model rests on one two-year sample from one provider; its edge is small and mostly non-directional.
 - Classification accuracy is not profitability. The backtester (docs/BACKTESTING.md) measures the model's
   calls after costs; on demo data they lost money despite beating the classification baseline.
 - Overlapping labels reduce the effective sample size; confidence intervals are not reported.

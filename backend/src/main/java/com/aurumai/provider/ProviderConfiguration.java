@@ -2,6 +2,7 @@ package com.aurumai.provider;
 
 import com.aurumai.config.MarketDataProperties;
 import com.aurumai.provider.demo.DemoMarketDataProvider;
+import com.aurumai.provider.massive.MassiveProvider;
 import com.aurumai.provider.twelvedata.TwelveDataProvider;
 import java.time.Clock;
 import org.slf4j.Logger;
@@ -28,11 +29,22 @@ public class ProviderConfiguration {
                     throw new IllegalStateException(
                             "MARKET_DATA_PROVIDER=twelvedata requires MARKET_DATA_API_KEY to be set.");
                 }
-                log.info("Market data provider: Twelve Data ({})", properties.baseUrl());
+                log.info("Market data provider: Twelve Data ({})", properties.baseUrlOr(TwelveDataProvider.DEFAULT_BASE_URL));
                 return new TwelveDataProvider(properties, builder, clock);
+            case "massive", "polygon":
+                if (!properties.hasApiKey()) {
+                    throw new IllegalStateException(
+                            "MARKET_DATA_PROVIDER=massive requires MARKET_DATA_API_KEY to be set.");
+                }
+                log.info("Market data provider: Massive / Polygon.io ({})", properties.baseUrlOr(MassiveProvider.DEFAULT_BASE_URL));
+                if (properties.requestsPerMinute() > 5) {
+                    log.warn("MARKET_DATA_REQUESTS_PER_MINUTE is {}. Massive's free plan has historically allowed 5 requests "
+                            + "per minute; lower it if collection reports rate-limit errors.", properties.requestsPerMinute());
+                }
+                return new MassiveProvider(properties, builder, clock);
             case "auto":
                 if (properties.hasApiKey()) {
-                    log.info("Market data provider: Twelve Data ({})", properties.baseUrl());
+                    log.info("Market data provider: Twelve Data ({})", properties.baseUrlOr(TwelveDataProvider.DEFAULT_BASE_URL));
                     return new TwelveDataProvider(properties, builder, clock);
                 }
                 log.warn("No MARKET_DATA_API_KEY configured: running in DEMO mode with a simulated dataset. "
@@ -40,7 +52,7 @@ public class ProviderConfiguration {
                 return new DemoMarketDataProvider();
             default:
                 throw new IllegalStateException("Unknown MARKET_DATA_PROVIDER '" + properties.provider()
-                        + "'. Supported values: auto, twelvedata, demo.");
+                        + "'. Supported values: auto, twelvedata, massive, demo.");
         }
     }
 }

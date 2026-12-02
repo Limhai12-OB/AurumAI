@@ -91,8 +91,9 @@ public class CandleValidator {
 
     /**
      * Boundary rules. Intraday candles up to one hour must sit on exact UTC multiples of their
-     * duration. Four-hour candles must sit on a whole hour and daily candles on 00:00 UTC; the
-     * session offset a provider uses within those is provider-defined and is not second-guessed.
+     * duration. Four-hour and daily candles must sit on a whole hour: where a provider anchors its
+     * sessions (00:00 UTC, 22:00 UTC, New York midnight, …) is provider-defined and is kept as
+     * delivered rather than second-guessed.
      */
     static boolean isAligned(Timeframe timeframe, Instant openTime) {
         long epoch = openTime.getEpochSecond();
@@ -101,8 +102,7 @@ public class CandleValidator {
         }
         return switch (timeframe) {
             case M5, M15, H1 -> epoch % timeframe.duration().toSeconds() == 0;
-            case H4 -> epoch % 3600 == 0;
-            case D1 -> epoch % 86_400 == 0;
+            case H4, D1 -> epoch % 3600 == 0;
         };
     }
 

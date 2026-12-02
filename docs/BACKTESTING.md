@@ -6,8 +6,9 @@ results from a random process.
 
 It is research tooling. It does not place orders, and a backtest result is not a forecast.
 
-> **Current state of the data.** Only the simulated demo dataset is stored, so every backtest run
-> so far is on demo data and is labelled that way. Results on it say nothing about real XAUUSD.
+> **Current state of the data.** Since Phase 5 real XAUUSD candles from Massive (Polygon.io) are
+> stored, and backtests run on them. Earlier runs on the simulated demo dataset are described
+> separately and say nothing about real XAUUSD.
 
 ## Where it lives
 
@@ -89,6 +90,33 @@ The result contains the strategy and execution settings actually used, the data 
 (source, actual range, candle count), metrics, an equity curve (up to 400 points), up to 1000
 trades, warnings and the assumptions above. Ratios that are undefined (for example profit factor
 with no losing trades) are `null`, not zero.
+
+## Results on real data
+
+Massive (Polygon.io) XAUUSD, 18 Aug – 1 Dec 2026 — the period after the promoted model's test
+split begins, so out-of-sample for the model. Gold fell about 17.5% over it. Defaults: 1% risk,
+stop 1.5 × ATR, target 2R, spread $0.30, slippage $0.05.
+
+| Run | Trades | Return | Win rate | Profit factor | Max drawdown |
+|---|---|---|---|---|---|
+| Model `xgb-20261202-011051`, threshold 0.45 (default) | 26 | −6.0% | 38% | 0.62 | 9.6% |
+| Same model, threshold 0.40 | 202 | +27.2% | 44% | 1.23 | 13.7% |
+| EMA crossover, 1h | 37 | +1.3% | 35% | 1.06 | 10.4% |
+| RSI mean reversion, 15m | 159 | −4.1% | 33% | 0.96 | 17.9% |
+| Bollinger breakout, 4h | 20 | +3.8% | 40% | 1.31 | 6.1% |
+
+**The +27% run is not evidence that the model is profitable.** Reasons, all visible in the stored run:
+
+- 193 of its 202 trades were shorts, in a period when gold fell 17.5%. A model that leaned short
+  would have done well here whatever its skill.
+- Almost all of the profit came from one month (October: +$2,685 of +$2,721).
+- The result flips sign with the threshold: at the default 0.45 the same model lost 6%. The 0.40
+  figure was looked at after the 0.45 one, on the same period, so choosing it would be selecting on
+  the test set.
+- One 3.5-month window, optimistic execution assumptions, and trades whose horizons overlap.
+
+What would count as evidence: the same rule fixed in advance, holding up across several
+non-overlapping periods including rising markets. That needs more history or more time.
 
 ## What the demo runs showed
 
