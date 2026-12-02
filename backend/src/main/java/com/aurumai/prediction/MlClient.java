@@ -20,6 +20,9 @@ public interface MlClient {
     /** Strategies the backtest engine offers, with their parameters. */
     JsonNode backtestStrategies();
 
+    /** The newest stored walk-forward model backtest for a data source, or a NOT_RUN marker. */
+    JsonNode walkForwardReport(String dataSource);
+
     /**
      * Runs a backtest on stored candles.
      *

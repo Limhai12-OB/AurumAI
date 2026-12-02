@@ -1,5 +1,5 @@
 /** Backtests API client. Simulations run in the backend's engine on stored candles. */
-import type { BacktestRequestBody, BacktestResult, BacktestRunSummary, BacktestStrategy } from '@/types'
+import type { BacktestRequestBody, BacktestResult, BacktestRunSummary, BacktestStrategy, WalkForwardResponse } from '@/types'
 import { apiRequest } from './http'
 
 export interface BacktestForm {
@@ -86,4 +86,5 @@ export const backtestApi = {
     apiRequest<BacktestResult>('/backtests', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
   getRecent: () => apiRequest<BacktestRunSummary[]>('/backtests?limit=10'),
   get: (id: number) => apiRequest<BacktestResult>(`/backtests/${id}`),
+  getWalkForward: () => apiRequest<WalkForwardResponse>('/backtests/walk-forward'),
 }

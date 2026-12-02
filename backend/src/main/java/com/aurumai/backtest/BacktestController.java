@@ -32,6 +32,12 @@ public class BacktestController {
         return backtests.strategies();
     }
 
+    /** Latest walk-forward backtest of the model: retrained and traded block by block. Read-only. */
+    @GetMapping("/walk-forward")
+    public JsonNode walkForward() {
+        return backtests.walkForward();
+    }
+
     @PostMapping
     public JsonNode run(@Valid @RequestBody BacktestRequest request) {
         return backtests.run(request);

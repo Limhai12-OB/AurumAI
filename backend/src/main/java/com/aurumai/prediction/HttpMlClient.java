@@ -61,6 +61,13 @@ public class HttpMlClient implements MlClient {
     }
 
     @Override
+    public JsonNode walkForwardReport(String dataSource) {
+        return call(() -> restClient.get()
+                .uri(uri -> uri.path("/api/v1/ml/backtest/walk-forward").queryParam("dataSource", dataSource).build())
+                .retrieve().body(JsonNode.class));
+    }
+
+    @Override
     public JsonNode backtest(JsonNode request) {
         return call(() -> backtestClient.post().uri("/api/v1/ml/backtest")
                 .contentType(MediaType.APPLICATION_JSON)

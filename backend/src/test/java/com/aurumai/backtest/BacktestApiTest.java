@@ -130,4 +130,20 @@ class BacktestApiTest {
 
         assertThat(runs.count()).isZero();
     }
+
+    @Test
+    void servesTheWalkForwardReportForTheActiveDataSource() throws Exception {
+        when(mlClient.walkForwardReport("DEMO")).thenReturn(mapper.readTree(
+                "{\"status\":\"AVAILABLE\",\"dataSource\":\"DEMO\",\"variants\":[{\"threshold\":0.45,\"isPrimary\":true,\"verdict\":\"NO_CONSISTENT_EDGE\"}]}"));
+
+        mvc.perform(get("/api/v1/backtests/walk-forward"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("AVAILABLE"))
+                .andExpect(jsonPath("$.variants[0].verdict").value("NO_CONSISTENT_EDGE"));
+        verify(mlClient).walkForwardReport("DEMO");
+
+        org.mockito.Mockito.reset(mlClient);
+        when(mlClient.walkForwardReport(any())).thenThrow(new MlServiceException("The ML service is unavailable or did not respond in time.", null));
+        mvc.perform(get("/api/v1/backtests/walk-forward")).andExpect(status().isServiceUnavailable());
+    }
 }

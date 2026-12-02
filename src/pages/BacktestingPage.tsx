@@ -8,6 +8,7 @@ import { TimeframeSelector } from '@/components/shared/TimeframeSelector'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { BacktestResults } from '@/features/backtest/BacktestResults'
+import { WalkForwardPanel } from '@/features/backtest/WalkForwardPanel'
 import { toneOfNumber, toneText } from '@/lib/tone'
 import { cn, formatLocalDateTime, formatPercent } from '@/lib/utils'
 import { backtestApi, buildBacktestRequest, type BacktestForm } from '@/services/backtest-api'
@@ -112,6 +113,8 @@ export default function BacktestingPage() {
   }
 
   return (
+    <div className="space-y-3 xl:space-y-4">
+    <WalkForwardPanel />
     <div className="grid items-start gap-3 lg:grid-cols-[340px_minmax(0,1fr)] xl:gap-4">
       <div className="space-y-3 xl:space-y-4">
         <Panel title="Backtest Setup" tag="Runs on stored candles">
@@ -237,6 +240,7 @@ export default function BacktestingPage() {
           </div>
         )}
       </div>
+    </div>
     </div>
   )
 }

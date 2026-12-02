@@ -186,6 +186,8 @@ of these hold:
 
 - the model was trained on real (not demo) data,
 - its verdict is `BEATS_BASELINE` and its calibration quality is `ACCEPTABLE`,
+- its calls passed the walk-forward backtest on that data source (`CONSISTENT_EDGE`; see
+  [BACKTESTING.md](BACKTESTING.md#walk-forward-model-backtest-phase-6)),
 - the market data is not stale,
 - the top class is UP or DOWN with probability ≥ `decision_threshold` (default 0.45).
 
@@ -221,8 +223,10 @@ How to read this:
 - This is one two-year sample from one provider, with overlapping labels. The out-of-sample backtest
   in [BACKTESTING.md](BACKTESTING.md#results-on-real-data) shows why it is not evidence of profitability.
 
-`xgb-20261202-011051` is the promoted model. Because the provider plan delivers data a day late,
-every prediction it serves is marked stale and the decision is `WAIT`.
+`xgb-20261202-011051` is the promoted model. Its calls failed the walk-forward backtest
+(−21.6% over 14 months, 1 of 8 blocks profitable), so its decision is always `WAIT`; it is served
+as a probability forecast for research only. Separately, the provider plan delivers data a day
+late, so every prediction is also marked stale.
 
 ## Results on demo data
 

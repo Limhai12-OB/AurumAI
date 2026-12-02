@@ -115,8 +115,66 @@ stop 1.5 × ATR, target 2R, spread $0.30, slippage $0.05.
   the test set.
 - One 3.5-month window, optimistic execution assumptions, and trades whose horizons overlap.
 
-What would count as evidence: the same rule fixed in advance, holding up across several
-non-overlapping periods including rising markets. That needs more history or more time.
+What would count as evidence is the same rule, fixed in advance, holding up across several
+non-overlapping periods including rising markets. Phase 6 ran exactly that test — see the next section.
+
+## Walk-forward model backtest (Phase 6)
+
+A single out-of-sample window can flatter or damn a model by luck. The walk-forward backtest
+(`python -m app.cli walkforward`, `ml-service/app/backtest/walk_forward.py`) removes that:
+
+1. The labelled history is cut into consecutive blocks (8 by default) after an initial 40%.
+2. Before each block the model is **retrained** on everything whose outcome was already known
+   when the block began, and calibrated on the most recent 15% of that data.
+3. Its UP/DOWN calls are traded through the block with the standard engine and costs. Equity
+   carries over, giving one continuous out-of-sample track record.
+
+Everything is fixed before the run: model settings, execution settings, the threshold that is
+judged (the configured decision threshold, 0.45), a second threshold shown for reference only
+(0.40), and the criteria for calling the result a consistent edge:
+
+| Criterion | Requirement |
+|---|---|
+| Enough activity | at least 5 trades in 75% of blocks |
+| Consistency | profitable in at least 65% of blocks |
+| Size | overall profit factor ≥ 1.15 |
+| Not a one-way bet | net profit both in blocks where gold rose and in blocks where it fell |
+
+Verdicts: `CONSISTENT_EDGE` (all pass), `INSUFFICIENT_TRADES` (only the activity criterion
+fails), otherwise `NO_CONSISTENT_EDGE`.
+
+### Result on real data
+
+XGBoost on Massive XAUUSD, 30 Sep 2025 – 1 Dec 2026, 8 blocks of about 7.5 weeks:
+
+| | Threshold 0.45 (judged) | Threshold 0.40 (reference) |
+|---|---|---|
+| Total return | **−21.6%** | −19.1% |
+| Buy & hold | −5.7% | −5.7% |
+| Trades | 180 | 755 |
+| Profit factor | 0.79 | 0.95 |
+| Max drawdown | 26.8% | 44.9% |
+| Profitable blocks | 1 of 8 | 3 of 8 |
+
+**Verdict: `NO_CONSISTENT_EDGE`** — all four criteria failed.
+
+- The model keeps its classification edge in every block (balanced accuracy 0.35–0.39), yet
+  trading its calls loses money. Knowing when gold is quiet does not tell you which way it moves.
+- Its direction follows the recent trend. It was almost entirely long through the autumn-2025
+  rally and stayed long into the March–May 2026 fall (100 long trades, −15.2% in that block).
+- The +27% from the single-window backtest above came from the one block where a short bias
+  happened to meet a falling market. Under walk-forward that same period is blocks 7 and 8:
+  +1.9% and −5.3%.
+
+### Consequence for live predictions
+
+The decision gate now also requires a passing walk-forward backtest. A model whose latest
+walk-forward verdict on its data source is not `CONSISTENT_EDGE` (or that has none) always
+returns `WAIT`, whatever its classification verdict. The current model therefore never issues a
+directional call, independent of data freshness.
+
+The report is served read-only at `GET /api/v1/backtests/walk-forward` and shown at the top of
+the Backtesting page.
 
 ## What the demo runs showed
 

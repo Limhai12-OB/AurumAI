@@ -8,6 +8,8 @@
     python -m app.cli deactivate                  # serve no model
     python -m app.cli predict                     # one prediction from the active model
     python -m app.cli sensitivity [--source DEMO] # walk-forward across horizons and thresholds
+    python -m app.cli walkforward [--source DEMO] [--folds 8] [--model xgboost]
+                                                  # retrain-and-trade backtest of the model, block by block
 """
 from __future__ import annotations
 
@@ -119,9 +121,12 @@ def _evaluate(settings: Settings, store: ModelStore, source, version: str) -> in
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    for name in ("assess", "train", "sensitivity"):
+    for name in ("assess", "train", "sensitivity", "walkforward"):
         p = sub.add_parser(name)
-        p.add_argument("--source", help="TWELVE_DATA, DEMO or auto (default: ML_DATA_SOURCE)")
+        p.add_argument("--source", help="MASSIVE, TWELVE_DATA, DEMO or auto (default: ML_DATA_SOURCE)")
+        if name == "walkforward":
+            p.add_argument("--folds", type=int, default=8, choices=range(3, 25), metavar="3-24")
+            p.add_argument("--model", default="xgboost", choices=("xgboost", "logreg"))
     sub.add_parser("models")
     sub.add_parser("deactivate")
     sub.add_parser("predict")
@@ -137,6 +142,22 @@ def main(argv: list[str] | None = None) -> int:
             return _assess(settings, config, source, args.source)
         if args.command == "train":
             return _train(settings, config, source, args.source)
+        if args.command == "walkforward":
+            from datetime import datetime, timezone
+
+            from app.backtest import walk_forward
+
+            try:
+                report = walk_forward.run_walk_forward_backtest(config, source, args.source or settings.data_source,
+                                                                folds=args.folds, model_type=args.model)
+            except InsufficientDataError as error:
+                print(f"Walk-forward backtest refused: {error}", file=sys.stderr)
+                return 2
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+            directory = walk_forward.write(report, settings.artifact_dir / "reports" / f"walkforward-{stamp}")
+            print(walk_forward.render(report))
+            print("Report:", directory)
+            return 0
         if args.command == "sensitivity":
             from datetime import datetime, timezone
 

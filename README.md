@@ -12,16 +12,19 @@ Trading intelligence dashboard for **XAUUSD** (Gold / US Dollar).
 - **Phase 4** — a real backtesting engine with trading costs, including out-of-sample backtests
   of the model's calls, and a target sensitivity analysis.
   Documentation: **[docs/BACKTESTING.md](docs/BACKTESTING.md)**.
-- **Phase 5 (this phase)** — a second market data provider, Massive (Polygon.io), as a route to
-  real historical candles for training and backtesting. See
-  [Market data provider](#market-data-provider).
+- **Phase 5** — a second market data provider, Massive (Polygon.io), giving real historical
+  candles for training and backtesting. See [Market data provider](#market-data-provider).
+- **Phase 6 (this phase)** — a walk-forward backtest of the model (retrain, trade the next unseen
+  block, repeat) judged against criteria fixed in advance, and a decision gate that depends on it.
+  See [docs/BACKTESTING.md](docs/BACKTESTING.md#walk-forward-model-backtest-phase-6).
 
 > **Data honesty.** Without a provider API key the backend runs in **demo mode** and serves a
 > simulated dataset that is labelled as such everywhere. With a Massive (Polygon.io) key it
 > collects real XAUUSD candles — verified in Phase 5 — but on the Basic plan they arrive **a day
 > late**, so the app is a research tool, not a live feed. A model has been trained on two years
-> of real candles; its edge over the baseline is small and mostly non-directional, and a
-> favourable backtest of it does not hold up to scrutiny (see the linked docs). The Twelve Data
+> of real candles; its edge over the baseline is small and non-directional, and **trading its
+> calls walk-forward lost 21.6% over 14 months**, so the app never issues a directional call from
+> it (see the linked docs). The Twelve Data
 > adapter remains unverified. Trade scenarios and the AI analysis text are unvalidated demos.
 > Nothing here is financial advice.
 
@@ -108,6 +111,9 @@ Details: **[docs/BACKTESTING.md](docs/BACKTESTING.md)**.
 - Every run is stored and can be reopened from the Backtesting page.
 - `python -m app.cli sensitivity` checks how walk-forward results depend on the target's horizon
   and threshold, without touching the test set.
+- `python -m app.cli walkforward` retrains the model before each block of history and trades the
+  next one. On real data the verdict is **no consistent edge** (−21.6%, 1 of 8 blocks profitable),
+  and the live decision gate now requires that test to pass.
 
 **Result on real data:** out-of-sample (18 Aug – 1 Dec 2026) the model's calls lost 6.0% at the
 default 0.45 threshold (26 trades) and made 27.2% at 0.40 (202 trades). The second figure is not

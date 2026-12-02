@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from app.artifacts.store import ModelStore
 from app.backtest.runner import BacktestError, BacktestRequest, run_backtest
 from app.backtest.strategies import STRATEGIES
+from app.backtest.walk_forward import latest_report
 from app.config import BASE_TIMEFRAME, SYMBOL, Settings
 from app.data.loader import PostgresCandleSource
 from app.features.engineering import FEATURE_NAMES, FEATURE_SCHEMA_VERSION
@@ -61,7 +62,7 @@ def create_app(settings: Settings | None = None, source=None) -> FastAPI:
     store = ModelStore(settings.artifact_dir)
     source = source or PostgresCandleSource(settings.database_url)
     predictor = Predictor(settings, store, source)
-    app = FastAPI(title="AurumAI ML service", version="0.4.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="AurumAI ML service", version="0.6.0", docs_url=None, redoc_url=None)
 
     def active_metadata() -> dict | None:
         try:
@@ -106,6 +107,17 @@ def create_app(settings: Settings | None = None, source=None) -> FastAPI:
     @app.get("/api/v1/ml/backtest/strategies")
     def backtest_strategies():
         return camelize({"strategies": [strategy.public() for strategy in STRATEGIES.values()]})
+
+    @app.get("/api/v1/ml/backtest/walk-forward")
+    def walk_forward_report(dataSource: str | None = None):
+        """The newest stored walk-forward backtest (produced by the CLI), or an explicit NOT_RUN."""
+        if dataSource is not None and not re.fullmatch(r"[A-Za-z_]{2,32}", dataSource):
+            return JSONResponse(status_code=422, content={"message": "Invalid data source."})
+        report = latest_report(settings.artifact_dir, dataSource)
+        if report is None:
+            return camelize({"status": "NOT_RUN", "message": "No walk-forward backtest has been run"
+                             + (f" on {dataSource.upper()} data" if dataSource else "") + ". Run: python -m app.cli walkforward"})
+        return camelize({"status": "AVAILABLE", **report})
 
     @app.post("/api/v1/ml/backtest")
     def backtest(request: BacktestRequest):

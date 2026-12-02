@@ -110,3 +110,50 @@ export interface BacktestRunSummary {
   maxDrawdownPercent: number
   modelVersion: string | null
 }
+
+export type WalkForwardVerdict = 'CONSISTENT_EDGE' | 'NO_CONSISTENT_EDGE' | 'INSUFFICIENT_TRADES'
+
+export interface WalkForwardFold {
+  fold: number
+  start: string
+  end: string
+  trainRows: number
+  marketReturnPercent: number
+  classificationBalancedAccuracy: number
+  trades: number
+  longTrades: number
+  shortTrades: number
+  netPnl: number
+  returnPercent: number
+  winRate: number | null
+  profitFactor: number | null
+}
+
+export interface WalkForwardVariant {
+  threshold: number
+  /** Only the primary threshold is judged against the criteria. */
+  isPrimary: boolean
+  verdict: WalkForwardVerdict
+  checks: { criterion: string; observed: string; passed: boolean }[]
+  metrics: BacktestMetrics
+  meanR: number | null
+  profitableFolds: number
+  folds: WalkForwardFold[]
+  equityCurve: { time: string; equity: number }[]
+}
+
+/** Walk-forward model backtest: retrained before, and traded through, each block. */
+export interface WalkForwardReport {
+  status: 'AVAILABLE'
+  createdAt: string
+  dataSource: string
+  isDemoData: boolean
+  modelLabel: string
+  datasetRows: number
+  range: { start: string; end: string }
+  folds: number
+  variants: WalkForwardVariant[]
+  notes: string[]
+}
+
+export type WalkForwardResponse = WalkForwardReport | { status: 'NOT_RUN'; message: string }

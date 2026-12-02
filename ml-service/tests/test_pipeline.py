@@ -176,3 +176,21 @@ def test_demo_trained_models_are_labelled_and_never_directional(tmp_path, candle
     result = Predictor(settings, store, source).predict("DEMO")
     assert result["prediction_status"] == "DEMO" and result["decision"] == "WAIT"
     assert sum(result["probabilities"].values()) == pytest.approx(1.0)
+
+
+def test_directional_calls_require_a_passing_walk_forward_backtest():
+    from app.config import PipelineConfig
+
+    config = PipelineConfig()
+    metadata = {"is_demo_data": False, "evaluation_verdict": "BEATS_BASELINE", "calibration": {"quality": "ACCEPTABLE"}}
+    passing = {"variants": [{"is_primary": True, "verdict": "CONSISTENT_EDGE"}, {"is_primary": False, "verdict": "NO_CONSISTENT_EDGE"}]}
+    failing = {"variants": [{"is_primary": True, "verdict": "NO_CONSISTENT_EDGE"}, {"is_primary": False, "verdict": "CONSISTENT_EDGE"}]}
+
+    assert Predictor._decide(2, 0.6, metadata, config, stale=False, walk_forward=passing)[0] == "UP"
+    assert Predictor._decide(0, 0.6, metadata, config, stale=False, walk_forward=passing)[0] == "DOWN"
+    # A classification edge alone never produces a directional call.
+    decision, reasons = Predictor._decide(2, 0.6, metadata, config, stale=False, walk_forward=failing)
+    assert decision == "WAIT" and "no consistent edge" in reasons[0]
+    decision, reasons = Predictor._decide(2, 0.6, metadata, config, stale=False, walk_forward=None)
+    assert decision == "WAIT" and "No walk-forward backtest" in reasons[0]
+    assert Predictor._decide(1, 0.9, metadata, config, stale=False, walk_forward=passing)[0] == "WAIT"

@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from app.artifacts.store import ModelStore
+from app.backtest.walk_forward import latest_report
 from app.config import BASE_TIMEFRAME, CLASSES, DOWN, HIGHER_TIMEFRAMES, UP, PipelineConfig, Settings
 from app.data.loader import CandleSource
 from app.dataset.builder import feature_frame, prepare_candles
@@ -84,7 +85,8 @@ class Predictor:
         stale = not is_demo and age_minutes > self.settings.max_data_age_minutes
         status = DEMO if is_demo else STALE_DATA if stale else OK
         top = int(np.argmax(proba))
-        decision, reasons = self._decide(top, float(proba[top]), metadata, config, stale)
+        walk_forward = latest_report(self.settings.artifact_dir, data_source)
+        decision, reasons = self._decide(top, float(proba[top]), metadata, config, stale, walk_forward)
 
         return {
             "prediction_status": status,
@@ -113,7 +115,8 @@ class Predictor:
         }
 
     @staticmethod
-    def _decide(top: int, confidence: float, metadata: dict, config: PipelineConfig, stale: bool) -> tuple[str, list[str]]:
+    def _decide(top: int, confidence: float, metadata: dict, config: PipelineConfig, stale: bool,
+                walk_forward: dict | None = None) -> tuple[str, list[str]]:
         """UP or DOWN only when every gate passes; otherwise WAIT with the reasons."""
         reasons = []
         if metadata.get("is_demo_data"):
@@ -122,6 +125,13 @@ class Predictor:
             reasons.append("Market data is stale.")
         if metadata["evaluation_verdict"] != "BEATS_BASELINE":
             reasons.append("The model did not demonstrate skill over the baseline in evaluation.")
+        # Beating a classification baseline is not enough: the calls must also have held up when
+        # traded block by block out of sample.
+        primary = next((v for v in (walk_forward or {}).get("variants", []) if v.get("is_primary")), None)
+        if primary is None:
+            reasons.append("No walk-forward backtest of this model's calls has been run on this data source.")
+        elif primary["verdict"] != "CONSISTENT_EDGE":
+            reasons.append("The model's calls showed no consistent edge in the walk-forward backtest.")
         if metadata["calibration"]["quality"] != "ACCEPTABLE":
             reasons.append("The model's probabilities are poorly calibrated.")
         if top not in (UP, DOWN):

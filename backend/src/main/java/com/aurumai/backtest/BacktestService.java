@@ -60,6 +60,11 @@ public class BacktestService {
         return mlClient.backtestStrategies();
     }
 
+    /** Walk-forward model backtest report for the active data source (produced by the ML CLI). */
+    public JsonNode walkForward() {
+        return mlClient.walkForwardReport(provider.source().name());
+    }
+
     public JsonNode run(BacktestRequest request) {
         Timeframe timeframe = MarketDataService.parseTimeframe(request.timeframe());
         if (!request.from().isBefore(request.to())) {
